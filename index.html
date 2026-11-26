@@ -521,7 +521,9 @@ async function chargerRef(forcer){
     for(let r=1;r<v.length;r++){const x=v[r]||[];const code=String(x[iC]??'').trim().toUpperCase();if(!code)continue;
       let siret=iS<0?'':String(x[iS]??'').replace(/\D/g,'');const tva=iT<0?'':normTva(x[iT]);
       if(siret.length===13||siret.length===8)siret='0'+siret;   // zéro de tête perdu par Excel
-      l.push({code,nom:String(x[iN]??'').trim(),siret,tva,siren:sirenDe(siret,tva)});}
+      const nom=String(x[iN]??'').trim();
+      if(/NE PAS UTILISER/i.test(nom))continue;   // comptes fermés dans Sage
+      l.push({code,nom,siret,tva,siren:sirenDe(siret,tva)});}
     refF=l;refInfo=`« ${cfg.refFichier} » · ${l.length} fournisseurs · lu le ${new Date().toLocaleString('fr-FR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}`;
     lss('tnc2_ref',JSON.stringify({t:Date.now(),l,i:refInfo}));
   }catch(e){console.warn('[référentiel]',e.message);if(forcer)toast('⛔ Référentiel fournisseurs : '+e.message);
