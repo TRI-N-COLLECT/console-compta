@@ -166,6 +166,7 @@ tr:hover td{background:var(--g50)}
     <div class="nit" data-v="db" onclick="aller('db')"><span class="ic">🧬</span>Doublons<span class="n r" id="n-db">—</span></div>
     <div class="nsec">Référentiels</div>
     <div class="nit" data-v="co" onclick="aller('co')"><span class="ic">📋</span>Consignes fournisseur<span class="n g" id="n-co">—</span></div>
+    <div class="nit" data-v="rf" onclick="aller('rf')"><span class="ic">📚</span>Fournisseurs Sage<span class="n o" id="n-rf">—</span></div>
     <div class="nit" data-v="tt" onclick="aller('tt')"><span class="ic">📁</span>Toutes les factures<span class="n g" id="n-tt">—</span></div>
     <div class="bas"><button onclick="ouvrirParams()">⚙️ Paramètres</button></div>
   </nav>
@@ -214,6 +215,7 @@ const CFG_DEF={
   journalImport:'IA',          /* journal Sage des pièces créées par l'intégrateur */
   compteTVA:'44566100',        /* TVA déductible sur encaissements */
   codeTaxe:'DE20',
+  refFichier:'Fournisseurs Sage.xlsx', /* référentiel fournisseurs (racine des Documents du site FacturesFournisseurs) */
   dateDebut:'2026-10-01',     /* AAAA-MM-JJ : la console ignore les factures datées avant ce jour (vide = tout) */
   dateBascule:''               /* AAAA-MM-JJ : factures lues AVANT cette date = déjà saisies par YOOZ, jamais envoyées */
 };
@@ -355,7 +357,7 @@ async function chargerFactures(){
   // ValideParN1, MotifBlocage, StatutSage, PieceSage, MessageSage…) sont lues si elles existent.
   const items=await gTout(`/sites/${cfg.site}/lists/${cfg.lFactures}/items?$expand=fields&$top=999`);
   const tout=items.map(it=>({_id:it.id,...(it.fields||{})}));
-  rows=tout.filter(apresDebut);rowsIgnorees=tout.length-rows.length;_etats=null;_dbl=null;majBandeau();
+  rows=tout.filter(apresDebut);rowsIgnorees=tout.length-rows.length;_tiersM=null;_appris=null;_etats=null;_dbl=null;majBandeau();
   document.getElementById('sync').textContent='Sync '+new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});}
 
 async function chargerLignes(forcer){
@@ -489,7 +491,203 @@ const ALERTE_JOURS=3;
 let _etats=null,_lidx=null,_dbl=null;
 const vrai=v=>v===true||v==='true'||v===1||v==='1'||v==='Oui'||v==='oui';
 const aRevoirIA=f=>vrai(f.OData__A_Revoir??f._A_Revoir);
-const codeTiersDe=f=>String(f.CODETIERSFOURNISSEUR||'').trim();
+/* ═══ RÉFÉRENTIEL FOURNISSEURS SAGE ═══════════════════════════
+   Fichier Excel « Fournisseurs Sage.xlsx » (racine de la bibliothèque Documents du site
+   FacturesFournisseurs) : CODE TIERS · NOM FOURNISSEUR · Siret · Identifiant TVA.
+   Le code tiers d'une facture = celui saisi dans SharePoint, sinon celui trouvé ici :
+     sûr        → SIRET exact, code déjà utilisé pour ce fournisseur, TVA exacte, SIREN unique, nom exact unique
+     suggestion → plusieurs codes pour le même SIREN, ou nom approchant : à confirmer. */
+let refF=null,refInfo='',_refI=null,_tiersM=null,_appris=null;
+const MOTS_VIDES=new Set(['SAS','SASU','SARL','EURL','SA','SNC','SCI','SC','STE','SOCIETE','ETS','ETABLISSEMENTS','ETABLISSEMENT','GROUPE','LA','LE','LES','DE','DU','DES','ET','L','D','EN','AU','AUX','CIE']);
+function normNom(s){return String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase()
+  .replace(/[^A-Z0-9]+/g,' ').split(' ').filter(w=>w&&!MOTS_VIDES.has(w)).join(' ');}
+function sirenDe(siret,tva){const s=String(siret||'').replace(/\D/g,'');if(s.length>=9)return s.slice(0,9);
+  const v=String(tva||'').replace(/\s/g,'').toUpperCase();return /^FR[0-9A-Z]{2}\d{9}$/.test(v)?v.slice(4):'';}
+const normTva=v=>String(v||'').replace(/[\s.]/g,'').toUpperCase();
+function tiersReset(){_tiersM=null;_appris=null;_etats=null;}
+async function chargerRef(forcer){
+  if(!forcer){try{const c=JSON.parse(lgs('tnc2_ref')||'null');
+    if(c&&c.t&&Date.now()-c.t<6*3600*1000&&c.l&&c.l.length){refF=c.l;refInfo=c.i;_refI=null;tiersReset();return;}}catch(e){}}
+  try{
+    const base=`/sites/${cfg.site}/drive/root:/${encodeURIComponent(cfg.refFichier)}:/workbook`;
+    const wss=await gGet(base+'/worksheets?$select=name');
+    const ws=(wss.value||[])[0];if(!ws)throw new Error('classeur sans feuille');
+    const rg=await gGet(base+`/worksheets('${encodeURIComponent(ws.name)}')/usedRange(valuesOnly=true)?$select=values`);
+    const v=rg.values||[];if(v.length<2)throw new Error('feuille vide');
+    const h=v[0].map(x=>normNom(x));
+    const col=(re,def)=>{const i=h.findIndex(x=>re.test(x));return i<0?def:i;};
+    const iC=col(/CODE|COMPTE|NUM/,0),iN=col(/NOM|INTITULE/,1),iS=col(/SIRET/,-1),iT=col(/TVA|IDENTIFIANT/,-1);
+    const l=[];
+    for(let r=1;r<v.length;r++){const x=v[r]||[];const code=String(x[iC]??'').trim().toUpperCase();if(!code)continue;
+      let siret=iS<0?'':String(x[iS]??'').replace(/\D/g,'');const tva=iT<0?'':normTva(x[iT]);
+      if(siret.length===13||siret.length===8)siret='0'+siret;   // zéro de tête perdu par Excel
+      l.push({code,nom:String(x[iN]??'').trim(),siret,tva,siren:sirenDe(siret,tva)});}
+    refF=l;refInfo=`« ${cfg.refFichier} » · ${l.length} fournisseurs · lu le ${new Date().toLocaleString('fr-FR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}`;
+    lss('tnc2_ref',JSON.stringify({t:Date.now(),l,i:refInfo}));
+  }catch(e){console.warn('[référentiel]',e.message);if(forcer)toast('⛔ Référentiel fournisseurs : '+e.message);
+    if(!refF){refF=null;refInfo='⛔ fichier « '+cfg.refFichier+' » illisible : '+e.message;}}
+  _refI=null;tiersReset();}
+function refIndex(){
+  if(_refI||!refF)return _refI;
+  const I={code:new Map(),siret:new Map(),siren:new Map(),tva:new Map(),nom:new Map(),toks:[]};
+  const add=(m,k,e)=>{if(!k)return;if(!m.has(k))m.set(k,[]);m.get(k).push(e);};
+  for(const e of refF){e.nn=normNom(e.nom);I.code.set(e.code,e);
+    if(e.siret.length===14)add(I.siret,e.siret,e);add(I.siren,e.siren,e);add(I.tva,e.tva,e);add(I.nom,e.nn,e);
+    I.toks.push([e,e.nn.split(' ').filter(Boolean)]);}
+  return _refI=I;}
+const refDe=code=>{const I=refIndex();return I?I.code.get(String(code||'').trim().toUpperCase())||null:null;};
+/* Codes déjà saisis sur d'autres factures du même fournisseur (SIREN ou nom) */
+function appris(){
+  if(_appris)return _appris;const A={siren:new Map(),nom:new Map()};
+  const add=(m,k,c)=>{if(!k)return;if(!m.has(k))m.set(k,new Set());m.get(k).add(c);};
+  for(const f of rows){const c=String(f.CODETIERSFOURNISSEUR||'').trim().toUpperCase();if(!c)continue;
+    add(A.siren,sirenDe(f.SIRET,f.TVAFOURNISSEUR),c);add(A.nom,normNom(f.Fournisseur),c);}
+  return _appris=A;}
+function scoreNom(a,b){ // similarité entre deux noms normalisés (0 → 1)
+  if(!a.length||!b.length)return 0;let n=0;
+  for(const x of a)if(b.some(y=>y===x||(x.length>=4&&y.length>=4&&(x.startsWith(y)||y.startsWith(x)))))n++;
+  return 2*n/(a.length+b.length);}
+function rapprocher(f){
+  const I=refIndex();if(!I)return null;
+  const siret=String(f.SIRET||'').replace(/\D/g,''),tva=normTva(f.TVAFOURNISSEUR),siren=sirenDe(siret,tva),nn=normNom(f.Fournisseur);
+  const sur=(e,src)=>({code:e.code,e,sur:true,src});
+  if(siret.length===14){const c=I.siret.get(siret);if(c&&c.length===1)return sur(c[0],'SIRET');}
+  const A=appris();
+  // déjà saisi sur une autre facture : par nom exact ; par SIREN seulement si Sage n'a qu'un code pour ce SIREN
+  const unSiren=siren&&(I.siren.get(siren)||[]).length<=1;
+  for(const [m,k,src] of [[A.nom,nn,'déjà utilisé pour ce fournisseur'],[unSiren?A.siren:null,siren,'déjà utilisé pour ce SIREN']]){
+    const s=m&&k&&m.get(k);if(s&&s.size===1){const e=I.code.get([...s][0]);if(e)return sur(e,src);}}
+  if(tva){const c=I.tva.get(tva);if(c&&c.length===1)return sur(c[0],'n° TVA');}
+  const tk=nn.split(' ').filter(Boolean);
+  const classer=L=>L.map(e=>({e,s:scoreNom(tk,e.nn.split(' ').filter(Boolean))})).sort((a,b)=>b.s-a.s);
+  if(siren){const c=I.siren.get(siren);
+    if(c&&c.length===1)return sur(c[0],'SIREN');
+    if(c&&c.length>1){const cl=classer(c);
+      const ex=cl.filter(x=>x.e.nn===nn);if(ex.length===1)return sur(ex[0].e,'SIREN + nom');
+      return {code:'',sur:false,sugg:cl[0].s>0?cl[0].e:null,src:c.length+' codes pour ce SIREN',cands:cl.map(x=>x.e)};}}
+  if(nn){const c=I.nom.get(nn);
+    if(c&&c.length===1&&(!siren||!c[0].siren))return sur(c[0],'nom');
+    if(c&&c.length>1)return {code:'',sur:false,sugg:c[0],src:c.length+' fournisseurs de même nom',cands:c};
+    const cl=I.toks.map(([e,t])=>({e,s:scoreNom(tk,t)})).filter(x=>x.s>=0.5).sort((a,b)=>b.s-a.s).slice(0,5);
+    if(cl.length)return {code:'',sur:false,sugg:cl[0].e,src:'nom approchant',cands:cl.map(x=>x.e)};}
+  return {code:'',sur:false,sugg:null,src:'aucune correspondance',cands:[]};}
+/* Code tiers d'une facture : {code, saisi, auto, r} */
+function tiersDe(f){
+  if(!_tiersM)_tiersM=new Map();
+  const k=(f.CleUnique||f._id)+'|'+(f.CODETIERSFOURNISSEUR||'');
+  if(_tiersM.has(k))return _tiersM.get(k);
+  const s=String(f.CODETIERSFOURNISSEUR||'').trim().toUpperCase();let t;
+  if(s)t={code:s,saisi:true};
+  else{const r=rapprocher(f);t=r&&r.sur?{code:r.code,auto:true,r}:{code:'',r};}
+  _tiersM.set(k,t);return t;}
+const codeTiersDe=f=>tiersDe(f).code;
+function ctrlTiers(f,ko,doutes){
+  const t=tiersDe(f);
+  if(!t.code){const r=t.r;
+    if(r&&r.sugg)ko.push(`code tiers à confirmer (suggestion : ${r.sugg.code} — ${r.sugg.nom})`);
+    else ko.push('code tiers Sage manquant'+(refF?' (aucune correspondance dans le référentiel)':''));}
+  else if(refF&&!refDe(t.code))ko.push(`code tiers ${t.code} inconnu dans Sage`);}
+/* Écriture du code tiers sur une ou plusieurs factures (journalisée) */
+async function ecrireTiers(fs,code,motif){
+  let ok=0,ko=0;code=String(code||'').trim().toUpperCase();
+  for(const f of fs){
+    try{await gWrite('PATCH',`/sites/${cfg.site}/lists/${cfg.lFactures}/items/${f._id}/fields`,{CODETIERSFOURNISSEUR:code});
+      const avant=f.CODETIERSFOURNISSEUR||'';f.CODETIERSFOURNISSEUR=code;ok++;
+      journaliser(f.CleUnique,f.NumeroFacture||'',[{cleLigne:'',cible:'Facture (en-tête)',champ:'CODETIERSFOURNISSEUR',avant:String(avant),apres:code}],motif).catch(()=>{});}
+    catch(e){ko++;console.error('[tiers]',e.message);}}
+  tiersReset();return{ok,ko};}
+async function confirmerTiers(cle,code){
+  const f=rows.find(x=>x.CleUnique===cle);if(!f)return;
+  if(etatDe(f).verrou){toast('⛔ Facture verrouillée');return;}
+  const e=refDe(code);if(!e){toast('⛔ Code '+esc(code)+' absent du référentiel');return;}
+  const r=await ecrireTiers([f],code,'Code tiers confirmé depuis le référentiel ('+e.nom+')');
+  toast(r.ok?'✅ Code tiers '+esc(code)+' enregistré':'⛔ Échec de l\'enregistrement');
+  if(ficheCle===cle)rendreFiche(f,lignesDe(cle));rendre();}
+/* Factures encore modifiables (hors verrou) */
+const ouvertes=()=>rows.filter(f=>!etatDe(f).verrou);
+function datalistTiers(){
+  if(!refF||document.getElementById('dl-tiers'))return;
+  const d=document.createElement('datalist');d.id='dl-tiers';
+  d.innerHTML=refF.map(e=>`<option value="${esc(e.code)}">${esc(e.nom)}</option>`).join('');
+  document.body.appendChild(d);}
+let rfQ='';
+function vRF(){
+  const $=document.getElementById('vue');
+  if(!refF){$.innerHTML=`<h1>📚 Référentiel fournisseurs Sage</h1><div class="alerte">${esc(refInfo||'Chargement…')}</div>
+    <div class="sous">Déposez l'extraction Sage (CODE TIERS, NOM FOURNISSEUR, Siret, Identifiant TVA) sous le nom
+    « ${esc(cfg.refFichier)} » à la racine des Documents du site FacturesFournisseurs.</div>
+    <button class="b principal" onclick="rfRecharger()">🔄 Recharger</button>`;return;}
+  const F=ouvertes();
+  const saisis=F.filter(f=>tiersDe(f).saisi),autos=F.filter(f=>tiersDe(f).auto),sans=F.filter(f=>!tiersDe(f).code);
+  const inconnus=saisis.filter(f=>!refDe(tiersDe(f).code));
+  // regroupement des factures sans code par fournisseur
+  const G=new Map();
+  for(const f of sans){const k=sirenDe(f.SIRET,f.TVAFOURNISSEUR)||normNom(f.Fournisseur)||'?';
+    if(!G.has(k))G.set(k,{k,fs:[],r:tiersDe(f).r,nom:f.Fournisseur,siren:sirenDe(f.SIRET,f.TVAFOURNISSEUR)});G.get(k).fs.push(f);}
+  const grp=[...G.values()].sort((a,b)=>b.fs.length-a.fs.length);
+  const usage=new Map();rows.forEach(f=>{const c=codeTiersDe(f);if(c)usage.set(c,(usage.get(c)||0)+1);});
+  const q=normNom(rfQ),qq=rfQ.trim().toUpperCase();
+  const liste=refF.filter(e=>!rfQ||e.code.includes(qq)||e.nn.includes(q)||e.siret.includes(qq)||e.tva.includes(qq)).slice(0,200);
+  $.innerHTML=`<h1>📚 Référentiel fournisseurs Sage</h1>
+   <div class="sous">${esc(refInfo)} — pour le mettre à jour, remplacez le fichier sur SharePoint (même nom) puis
+     <a href="#" onclick="rfRecharger();return false">🔄 rechargez</a>.</div>
+   <div class="cartes">
+    <div class="carte" style="border-left-color:var(--vert)"><div class="v">${saisis.length}</div><div class="l">Code saisi</div><div class="e">dans SharePoint${inconnus.length?` · <b style="color:#c22">${inconnus.length} inconnu(s) dans Sage</b>`:''}</div></div>
+    <div class="carte" style="border-left-color:#3a7bd5"><div class="v">${autos.length}</div><div class="l">Trouvé automatiquement</div><div class="e">SIRET, SIREN, TVA ou nom exact</div></div>
+    <div class="carte" style="border-left-color:var(--orange)"><div class="v">${sans.length}</div><div class="l">À rapprocher</div><div class="e">${grp.length} fournisseur(s)</div></div>
+   </div>
+   ${autos.length?`<div class="info" style="padding:8px 11px;margin-bottom:12px">✍️ ${autos.length} facture(s) ont un code trouvé automatiquement : il est déjà utilisé par les contrôles,
+     mais pas encore écrit dans SharePoint. <button class="b principal" onclick="rfEcrireAutos()">Écrire ces ${autos.length} codes dans SharePoint</button></div>`:''}
+   ${grp.length?`<h1 style="font-size:14px;margin:6px 0">🟠 Fournisseurs à rapprocher</h1>
+   <div class="sous" style="margin-bottom:8px">Choisissez le code Sage : il est écrit sur toutes les factures ouvertes de ce fournisseur, et les suivantes le reprendront automatiquement.</div>
+   <div class="twrap" style="margin-bottom:16px"><table><thead><tr><th>Fournisseur (lu par l'IA)</th><th>SIREN</th><th class="dr">Factures</th><th>Suggestion</th><th>Code tiers Sage</th><th></th></tr></thead><tbody>
+   ${grp.slice(0,150).map((g,i)=>`<tr>
+     <td><b>${esc(g.nom||'—')}</b></td><td class="mono">${esc(g.siren||'—')}</td><td class="dr">${g.fs.length}</td>
+     <td style="font-size:11.5px">${g.r&&g.r.sugg?`<b class="mono">${esc(g.r.sugg.code)}</b> ${esc(g.r.sugg.nom)}<br><span style="color:var(--g400)">${esc(g.r.src)}</span>`:`<span style="color:var(--g400)">${esc(g.r?g.r.src:'référentiel non chargé')}</span>`}</td>
+     <td><input type="text" id="rfc-${i}" list="dl-tiers" class="mono" style="width:150px" placeholder="code ou nom…" value="${esc(g.r&&g.r.sugg?g.r.sugg.code:'')}"></td>
+     <td><button class="b principal" onclick="rfAppliquer(${i})">✓ Appliquer</button></td></tr>`).join('')}
+   </tbody></table></div>`:'<div class="info" style="padding:8px 11px;margin-bottom:12px">✅ Toutes les factures ouvertes ont un code tiers.</div>'}
+   <h1 style="font-size:14px;margin:6px 0">Fournisseurs Sage (${refF.length})</h1>
+   <div class="barre"><input type="text" placeholder="🔎 code, nom, SIRET, TVA…" value="${esc(rfQ)}" style="flex:1;max-width:380px"
+     oninput="rfQ=this.value;clearTimeout(window._rq);window._rq=setTimeout(rendre,250)"></div>
+   <div class="twrap"><table><thead><tr><th>Code tiers</th><th>Nom</th><th>SIRET</th><th>Identifiant TVA</th><th class="dr">Factures</th></tr></thead><tbody>
+   ${liste.map(e=>`<tr><td class="mono" style="font-weight:600">${esc(e.code)}</td><td>${esc(e.nom)}</td>
+     <td class="mono">${esc(e.siret||'')}</td><td class="mono">${esc(e.tva||'')}</td><td class="dr">${usage.get(e.code)||''}</td></tr>`).join('')}
+   </tbody></table>${liste.length>=200?'<div style="padding:8px;font-size:11px;color:var(--g400)">200 premiers — précisez la recherche.</div>':''}</div>`;
+  window._rfGrp=grp;datalistTiers();}
+async function rfRecharger(){toast('⏳ Lecture du référentiel…');await chargerRef(true);datalistTiers();rendre();
+  if(refF)toast('✅ '+refF.length+' fournisseurs chargés');}
+function codeSaisi(v){ // accepte « CODE » ou un nom exact du référentiel
+  const s=String(v||'').trim();if(!s)return '';if(refDe(s))return s.toUpperCase();
+  const I=refIndex();const c=I&&I.nom.get(normNom(s));return c&&c.length===1?c[0].code:s.toUpperCase();}
+async function rfAppliquer(i){
+  const g=(window._rfGrp||[])[i];if(!g)return;
+  const code=codeSaisi(document.getElementById('rfc-'+i).value);const e=refDe(code);
+  if(!e){toast('⛔ « '+esc(code)+' » n\'existe pas dans le référentiel Sage');return;}
+  if(!confirm(`Écrire le code ${code} (${e.nom}) sur ${g.fs.length} facture(s) de « ${g.nom} » ?`))return;
+  const r=await ecrireTiers(g.fs,code,'Rapprochement référentiel : '+(g.nom||'')+' → '+code+' ('+e.nom+')');
+  toast(`✅ ${r.ok} facture(s) mises à jour`+(r.ko?` — ⛔ ${r.ko} échec(s)`:''));rendre();}
+async function rfEcrireAutos(){
+  const A=ouvertes().filter(f=>tiersDe(f).auto);if(!A.length)return;
+  if(!confirm(`Écrire dans SharePoint le code tiers trouvé automatiquement sur ${A.length} facture(s) ?`))return;
+  toast('⏳ Écriture de '+A.length+' code(s)…',60000);
+  let ok=0,ko=0;const par=new Map();
+  for(const f of A){const t=tiersDe(f);const k=t.code+'|'+t.r.src;if(!par.has(k))par.set(k,{code:t.code,src:t.r.src,fs:[]});par.get(k).fs.push(f);}
+  for(const p of par.values()){const r=await ecrireTiers(p.fs,p.code,'Code tiers trouvé automatiquement ('+p.src+')');ok+=r.ok;ko+=r.ko;}
+  toast(`✅ ${ok} code(s) écrit(s)`+(ko?` — ⛔ ${ko} échec(s)`:''));rendre();}
+/* Bloc « code tiers » de la fiche */
+function blocTiersFiche(f,verrou){
+  const t=tiersDe(f),e=t.code?refDe(t.code):null;
+  let aide='';
+  if(t.saisi)aide=e?esc(e.nom):(refF?'<span style="color:#c22">⚠ inconnu dans Sage</span>':'');
+  else if(t.auto)aide=`<span style="color:#3a7bd5">auto (${esc(t.r.src)})</span> · ${esc(e?e.nom:'')}${verrou?'':` <a href="#" onclick="confirmerTiers('${esc(f.CleUnique)}','${esc(t.code)}');return false">écrire</a>`}`;
+  else if(t.r&&t.r.sugg&&!verrou)aide=`<button class="b" style="padding:1px 6px;font-size:11px" onclick="confirmerTiers('${esc(f.CleUnique)}','${esc(t.r.sugg.code)}')">✓ ${esc(t.r.sugg.code)}</button> ${esc(t.r.sugg.nom)}`;
+  const vide=!t.code&&!verrou;
+  return `<div class="gitem"><div class="gk">Code tiers Sage${verrou?'':' ✎'}</div>
+    <input type="text" ${verrou?'disabled':''} list="dl-tiers" class="mono" style="width:150px;font-size:12.5px;padding:3px 6px;${vide?'border:2px solid #d33;background:#fff5f5':''}"
+      placeholder="code ou nom…" value="${esc(t.saisi?t.code:'')}"
+      oninput="majEntete('CODETIERSFOURNISSEUR',codeSaisi(this.value));this.classList.add('mod');this.style.border='';this.style.background=''">
+    <div style="font-size:10.5px;margin-top:2px;max-width:220px">${aide}</div></div>`;}
 const estRachat=f=>/rachat|bordereau/i.test(String(f.Typededocument||''));
 const estAvoir=f=>/avoir/i.test(String(f.Typededocument||''));
 const ageJours=f=>{const d=new Date(f.DateTraitement||f.Created||'');return isNaN(d)?0:Math.floor((Date.now()-d)/86400000);};
@@ -521,7 +719,7 @@ function controles(f,lg){
   const num=String(f.NumeroFacture||'').trim();
   if(!num)ko.push('n° de facture absent');
   else if(num.length>17)ko.push('n° de facture > 17 caractères (limite Sage)');
-  if(!codeTiersDe(f))ko.push('code tiers Sage manquant');
+  ctrlTiers(f,ko,doutes);
   if(!String(f.DateFacture||'').trim())ko.push('date de facture absente');
   if(!String(f.DateEcheance||'').trim())ko.push("date d'échéance absente");
   if(!lg.length)ko.push('aucune ligne comptable');
@@ -731,7 +929,7 @@ function aller(v){vueActive=v;
   document.querySelectorAll('.nit').forEach(e=>e.classList.toggle('on',e.dataset.v===v));
   rendre();}
 function rendre(){
-  const V={tb:vTB,av:vAV,pn:vPN,ss:vSS,fi:vFI,co:vCO,db:vDB,tt:vTT};
+  const V={tb:vTB,av:vAV,pn:vPN,ss:vSS,fi:vFI,co:vCO,db:vDB,tt:vTT,rf:vRF};
   (V[vueActive]||vTB)();
   majBadges();}
 const tagDoc=f=>{const t=String(f&&f.Typededocument||'');
@@ -751,6 +949,7 @@ function majBadges(){
     const T=P.prete.length+P.averifier.length;
     st('n-fi',T?Math.round(P.prete.filter(x=>String(x.f.Statut||'')!==ST.VALIDEE).length/T*100)+'%':'—');}
   st('n-tt',rows.filter(f=>dansPer(f.DateFacture)).length);
+  if(refF){const n=ouvertes().filter(f=>!codeTiersDe(f)).length;st('n-rf',n||'✓');}
   if(consignes)st('n-co',consignes.filter(c=>c.actif).length);
   st('n-db',groupesDoublons().filter(x=>!x.dec).length);}
 function majBandeau(){
@@ -1232,7 +1431,7 @@ function rendreFiche(f,lg){
    ${e.code==='rejet'?`<div class="alerte">❌ <b>Rejet Sage</b> : ${esc(f.MessageSage||'motif non renseigné')} — corrigez puis « 🔁 Renvoyer cette nuit ».</div>`:''}
    ${e.code==='bloquee'?`<div class="alerte" style="border-left-color:var(--g400);background:var(--g100);color:var(--g700)">⛔ Bloquée : ${esc(f.MotifBlocage||'—')}</div>`:''}
    <div class="grille">
-     ${gt('Code tiers Sage','CODETIERSFOURNISSEUR','ex. FALMER')}
+     ${blocTiersFiche(f,verrou)}
      ${ge('Date facture','DateFacture','date')}${ge('Échéance','DateEcheance','date')}${gi('Statut',esc(f.Statut||'—'))}
      ${ge('TTC lu par l\'IA','TotalTTC')}${ge('HT lu','TotalHT')}${ge('TVA lue','TVA')}
      ${gi('Σ lignes HT',fa(c.somme)+' €')}
@@ -1350,7 +1549,7 @@ async function sauverFiche(){
     mods.map(m=>({cleLigne:m.cleLigne||'',cible:m.ent?'Facture (en-tête)':'Ligne',champ:m.champ,
       avant:String(m.avant??''),apres:String(m.apres??'')})),motif);}catch(e){}
   if(lignes)idbEcrire('lignes2',{d:lignesDate||Date.now(),l:lignes});
-  _etats=null;_dbl=null;ficheDirty={};
+  tiersReset();_etats=null;_dbl=null;ficheDirty={};
   toast('💾 '+ok+' modification(s) enregistrée(s)'+(ko?` — ⛔ ${ko} échec(s)`:''));
   rendreFiche(f,lg);rendre();}
 function retraiterUne(cle){
@@ -1376,7 +1575,7 @@ async function histFiche(cle){
 
 /* ═══ PARAMÈTRES ═══════════════════════════════════════════════ */
 const PARAM_KEYS=['cleApi','whRetraiter','whAnalyse','journalImport','compteTVA','codeTaxe','dateDebut','dateBascule',
-  'lFactures','lLignes','lConsignes','lJournal','lDecisions','lOverride','planFichier'];
+  'lFactures','lLignes','lConsignes','lJournal','lDecisions','lOverride','planFichier','refFichier'];
 function ouvrirParams(){
   const ch=(k,l)=>`<div style="margin-bottom:9px"><div style="font-size:11px;color:var(--g400);margin-bottom:2px">${l}</div>
     <input type="text" id="p-${k}" style="width:100%" value="${esc(cfg[k]||'')}"></div>`;
@@ -1399,6 +1598,7 @@ function ouvrirParams(){
     ${ch('lConsignes','ConsignesFournisseur')}${ch('lJournal','JournalCorrections')}
     ${ch('lDecisions','DecisionsDoublons')}
     ${ch('lOverride','OverrideEtablissement')}
+    ${ch('refFichier','Fichier Excel référentiel fournisseurs Sage (site FacturesFournisseurs, racine des Documents)')}
     ${ch('planFichier','Fichier Excel correspondance comptable (site PowerBI)')}</div>
    </div>
    <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
@@ -1426,10 +1626,11 @@ async function boot(force){
     chargerFactures().catch(e=>toast('⛔ Factures : '+e.message)),
     chargerConsignes(),
     chargerPlan(),
+    chargerRef(),
     chargerOverrides(),
     chargerDecisions()
   ]);
-  _etats=null;_dbl=null;rendre();
+  datalistTiers();_etats=null;_dbl=null;rendre();
   await chargerLignes(force).catch(e=>toast('⛔ Lignes : '+e.message));
   evaluerPlan();
   _etats=null;rendre();}
