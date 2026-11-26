@@ -141,28 +141,26 @@ tr:hover td{background:var(--g50)}
 
 <div id="login"><div class="bloc">
   <div style="font-size:40px">♻️</div>
-  <div style="font-size:18px;font-weight:650;margin-top:6px">Imputation analytique</div>
-  <div style="font-size:12.5px;color:var(--g400);margin-top:4px">Factures fournisseurs · TRI'N'COLLECT<br>Connexion Microsoft 365 requise.</div>
+  <div style="font-size:18px;font-weight:650;margin-top:6px">Console comptabilité</div>
+  <div style="font-size:12.5px;color:var(--g400);margin-top:4px">Factures fournisseurs → Sage · TRI'N'COLLECT<br>Connexion Microsoft 365 requise.</div>
   <button onclick="connexion()">Se connecter</button>
 </div></div>
 
 <div id="top">
   <div class="logo">♻️</div>
-  <div class="titre">Tri'n'Collect <span>— Imputation analytique</span></div>
-  <span id="modep"></span>
-  <button id="btnsage" onclick="actualiserSage()" title="Relance l'export Power BI → SharePoint puis recharge les données Sage">⟳ Actualiser Sage</button>
-  <span id="sagemaj" title="Date du fichier sage-achats.json sur SharePoint"></span>
-  <span id="sync" style="font-size:11px;opacity:.7"></span>
+  <div class="titre">Tri'n'Collect <span>— Factures fournisseurs → Sage</span></div>
+  <span id="sync" style="font-size:11px;opacity:.7;margin-left:auto"></span>
   <span id="uinfo"></span>
 </div>
-<div id="bandeau-test">🧪 <b>Mode TEST</b> — la référence Sage est le compte 401 (TTC). Les écarts de TVA sont attendus et affichés bruts. Basculez en CIBLE quand le circuit 488600 sera actif.</div>
+<div id="bandeau-test"></div>
 
 <div id="corps">
   <nav id="nav">
     <div class="nsec">Pilotage</div>
     <div class="nit" data-v="tb" onclick="aller('tb')"><span class="ic">🏠</span>Tableau de bord</div>
-    <div class="nit" data-v="ec" onclick="aller('ec')"><span class="ic">🔍</span>Écarts<span class="n o" id="n-ec">—</span></div>
-    <div class="nit" data-v="im" onclick="aller('im')"><span class="ic">📤</span>Import Sage<span class="n v" id="n-im">—</span></div>
+    <div class="nit" data-v="av" onclick="aller('av')"><span class="ic">⚠️</span>À vérifier<span class="n o" id="n-av">—</span></div>
+    <div class="nit" data-v="pn" onclick="aller('pn')"><span class="ic">🌙</span>Partira cette nuit<span class="n v" id="n-pn">—</span></div>
+    <div class="nit" data-v="ss" onclick="aller('ss')"><span class="ic">🔁</span>Suivi Sage<span class="n r" id="n-ss">—</span></div>
     <div class="nsec">Qualité</div>
     <div class="nit" data-v="fi" onclick="aller('fi')"><span class="ic">📐</span>Fiabilité de l'IA<span class="n g" id="n-fi">—</span></div>
     <div class="nit" data-v="db" onclick="aller('db')"><span class="ic">🧬</span>Doublons<span class="n r" id="n-db">—</span></div>
@@ -188,13 +186,14 @@ tr:hover td{background:var(--g50)}
 <script>
 
 /* ═══════════════════════════════════════════════════════════════
-   TRI'N'COLLECT — Imputation analytique des factures fournisseurs
-   Application autonome (1 fichier). Voir le prompt de spécification
-   « PROMPT - Refonte application imputation analytique.md ».
-   Philosophie : simple, deux chiffres côte à côte, bouclage au
-   centime visible en permanence, tout est tracé.
+   TRI'N'COLLECT — Console comptabilité : factures fournisseurs → Sage
+   Reprise (26/11/2026) de la console d'imputation analytique de
+   Quentin Charoy, pour le circuit sans YOOZ : les factures lues par
+   l'IA partent CHAQUE NUIT dans Sage (journal IA) via l'intégrateur
+   Objets Métiers. La console sert à SURVEILLER avant le départ :
+   corriger, valider les factures douteuses, bloquer si besoin.
+   Cahier des charges : projet « NOUVEAU CONNECTEUR SAGE », v2.2.
    ═══════════════════════════════════════════════════════════════ */
-
 /* ── Configuration (défauts codés, modifiables via Paramètres) ── */
 const lgs=k=>{try{return localStorage.getItem(k)||''}catch(e){return''}};
 const lss=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
@@ -209,17 +208,13 @@ const CFG_DEF={
   lDecisions:'8565b254-07b6-427f-813d-8d2b9c2f5d55',
   lOverride:'48cd5fec-cc31-4526-a871-f040bdeae084',
   planFichier:'Correspondance Comptable avec tous les comptes.xlsx',
-  equivSections:'',   /* équivalences de sections — vide par défaut : 56 Lorient/Vannes et 44 Nord/Sud sont bien des agences distinctes */
-  sgurl:'',
-  sgdrive:'b!J20wOzPDwU-SEZ94ic-HacYp0dSd7HFKruMFfBby2LdmJePb8HkcQKP4GhpGqEY9',
-  sgpath:'/Sage/sage-achats.json',
-  whSage:'https://tri-n-collect.app.n8n.cloud/webhook/832f7dd6-94eb-4fe4-b437-2d75ee74607d',
   cleApi:'',   /* clé partagée n8n — saisie dans ⚙️ Paramètres, jamais dans le fichier publié */
-  whChercher:'https://tri-n-collect.app.n8n.cloud/webhook/chercher-absentes',
-  whTraiter:'https://tri-n-collect.app.n8n.cloud/webhook/traiter-email',
   whRetraiter:'https://tri-n-collect.app.n8n.cloud/webhook/retraiter',
   whAnalyse:'https://tri-n-collect.app.n8n.cloud/webhook/analyser-ecart',
-  journalImport:'IA', compte488:'48860000', structure:'1'
+  journalImport:'IA',          /* journal Sage des pièces créées par l'intégrateur */
+  compteTVA:'44566100',        /* TVA déductible sur encaissements */
+  codeTaxe:'DE20',
+  dateBascule:''               /* AAAA-MM-JJ : factures lues AVANT cette date = déjà saisies par YOOZ, jamais envoyées */
 };
 const cfg=new Proxy({},{get:(_,k)=>lgs('tnc2_'+k)||CFG_DEF[k]||''});
 function setCfg(k,v){lss('tnc2_'+k,v);}
@@ -303,17 +298,12 @@ async function idbEffacer(k){try{const d=await idb();d.transaction('kv','readwri
 let rows=[];            // en-têtes de factures (SharePoint)
 let lignes=null;        // toutes les lignes comptables
 let lignesDate=null;    // date du cache
-let sage=null;          // pièces Sage agrégées {r,refNorm,ht,ttc,a,aux,tiers,d,s[],c[]}
-let sageMeta=null;
 let consignes=null;
 let planC=null,planN=null,planFiable=true;
-let overrides=null;  // OverrideEtablissement {_id,nom,siret,agence,actif}      // plan comptable {compte: libellé}     // consignes fournisseur
+let overrides=null;     // OverrideEtablissement {_id,nom,siret,agence,actif}
 let decisions={};       // décisions doublons (Title -> fiche)
 let vueActive='tb';
-let modeApp=lgs('tnc2_mode')||'test';
 let per={preset:lgs('tnc2_per')||'3m',du:'',au:''};
-let exclusions={};try{exclusions=JSON.parse(lgs('tnc2_excl')||'{}')}catch(e){}
-let lots=[];try{lots=JSON.parse(lgs('tnc2_lots')||'[]')}catch(e){}
 let mapAna={};
 const MAP_ANA_DEF={
  '14 - Agence de Caen':'CALVAD1401','17 - Agence de La Rochelle':'CHARMA1702',
@@ -331,25 +321,9 @@ mapAna=Object.assign({},MAP_ANA_DEF);
 try{mapAna=Object.assign(mapAna,JSON.parse(lgs('tnc2_ana')||'{}'))}catch(e){}
 const sectionDe=a=>mapAna[String(a||'').trim()]||'';
 
-/* ── Mode test / cible ──
-   La référence Sage change avec le mode ; TOUTES les vues suivent.  */
-function refSage(g){if(!g)return null;
-  if(modeApp==='cible')return g.a!=null?Math.abs(g.a):null;
-  return g.ttc!=null&&g.ttc!==0?Math.abs(g.ttc):Math.abs(g.ht||0);}
-function refIA(f,somme){return modeApp==='cible'
-  ?(somme!=null?somme:Math.abs(pa(f.TotalHT)))
-  :Math.abs(pa(f.TotalTTC));}
-const libRef=()=>modeApp==='cible'?'488600 (HT)':'401 (TTC)';
-function basculerMode(m){modeApp=m;lss('tnc2_mode',m);_rap=null;majMode();rendre();
-  toast(m==='cible'?'🎯 Mode CIBLE — référence : solde 488600 hors taxe'
-                   :'🧪 Mode TEST — référence : 401 TTC, écarts de TVA attendus');}
-function majMode(){
-  document.getElementById('modep').innerHTML=
-   `<button class="${modeApp==='test'?'on':'off'}" onclick="basculerMode('test')">🧪 TEST 401</button>`+
-   `<button class="${modeApp==='cible'?'on':'off'}" onclick="basculerMode('cible')">🎯 CIBLE 488</button>`;
-  document.getElementById('bandeau-test').classList.toggle('on',modeApp==='test');}
-
-/* ── Période (globale, granularité mois) ── */
+/* ── Période (globale, granularité mois) — sert aux vues d'historique
+   (Toutes les factures, Doublons, Fiabilité). Les vues de pilotage
+   (À vérifier, Partira cette nuit, Suivi Sage) montrent TOUT ce qui est en cours. ── */
 function bornes(k){const n=new Date(),a=n.getFullYear(),m=n.getMonth();
   switch(k){case 'mois':return[new Date(a,m,1),new Date(a,m+1,0)];
   case 'mois-1':return[new Date(a,m-1,1),new Date(a,m,0)];
@@ -358,8 +332,8 @@ function bornes(k){const n=new Date(),a=n.getFullYear(),m=n.getMonth();
   case 'annee':return[new Date(a,0,1),new Date(a,11,31)];default:return[null,null];}}
 function initPer(){if(per.preset!=='perso'){const[d1,d2]=bornes(per.preset);
   per.du=d1?iso(d1):'';per.au=d2?iso(d2):'';}}
-function perPreset(k){per.preset=k;lss('tnc2_per',k);initPer();_rap=null;rendre();}
-function perDate(champ,v){per[champ]=v;per.preset='perso';_rap=null;rendre();}
+function perPreset(k){per.preset=k;lss('tnc2_per',k);initPer();rendre();}
+function perDate(champ,v){per[champ]=v;per.preset='perso';rendre();}
 function dansPer(dateStr){if(!per.du&&!per.au)return true;const d=String(dateStr||'').slice(0,10);
   if(!d)return false;if(per.du&&d<per.du)return false;if(per.au&&d>per.au)return false;return true;}
 function barrePer(){
@@ -369,34 +343,30 @@ function barrePer(){
    <span class="lab">du</span><input type="date" value="${per.du}" onchange="perDate('du',this.value)">
    <span class="lab">au</span><input type="date" value="${per.au}" onchange="perDate('au',this.value)"></div>`;}
 /* ── Chargement des données ── */
-const CHAMPS_FACT='CleUnique,NumeroFacture,Fournisseur,SIRET,Typededocument,DateFacture,DateEcheance,TotalHT,TVA,TotalTTC,EtablissementAffecte,LienFacture,Statut,DateTraitement,Created,Modified';
 const CHAMPS_LIGNE='CleUnique,Cl_x00e9_UniqueLigne,NumeroLigne,Designation,Quantite,PUHT,MontantHT,CompteComptable,EtablissementAffecte,Mati_x00e8_re,NumBon,Chantier,DateRotation';
 
-let libColOk=true;
 async function chargerFactures(){
-  let items;
-  try{items=await gTout(`/sites/${cfg.site}/lists/${cfg.lFactures}/items?$expand=fields($select=${CHAMPS_FACT},LibelleEcriture)&$top=999`);libColOk=true;}
-  catch(e){ // colonne LibelleEcriture pas encore créée dans la liste : on charge sans elle
-    items=await gTout(`/sites/${cfg.site}/lists/${cfg.lFactures}/items?$expand=fields($select=${CHAMPS_FACT})&$top=999`);
-    libColOk=false;console.warn('[factures] colonne LibelleEcriture absente — libellé auto seulement');}
-  rows=items.map(it=>({_id:it.id,...(it.fields||{})}));
+  // Tous les champs : les colonnes du circuit Sage (Statut, CODETIERSFOURNISSEUR, _A_Revoir,
+  // ValideParN1, MotifBlocage, StatutSage, PieceSage, MessageSage…) sont lues si elles existent.
+  const items=await gTout(`/sites/${cfg.site}/lists/${cfg.lFactures}/items?$expand=fields&$top=999`);
+  rows=items.map(it=>({_id:it.id,...(it.fields||{})}));_etats=null;_dbl=null;
   document.getElementById('sync').textContent='Sync '+new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});}
 
 async function chargerLignes(forcer){
   if(lignes&&!forcer)return lignes;
   if(!forcer){const c=await idbLire('lignes2');
-    if(c&&c.l&&c.l.length&&c.l[0].id){lignes=c.l;_lidx=null;lignesDate=c.d;
+    if(c&&c.l&&c.l.length&&c.l[0].id){lignes=c.l;_lidx=null;_etats=null;lignesDate=c.d;
       rafraichirLignesFond();   // toujours : le cache sert l'affichage immédiat, SharePoint fait foi quelques secondes après
       return lignes;}}
   const items=await gTout(`/sites/${cfg.site}/lists/${cfg.lLignes}/items?$expand=fields($select=${CHAMPS_LIGNE})&$top=999`);
-  lignes=items.filter(it=>it.fields).map(it=>({...it.fields,id:it.id}));_lidx=null;lignesDate=Date.now();
+  lignes=items.filter(it=>it.fields).map(it=>({...it.fields,id:it.id}));_lidx=null;_etats=null;lignesDate=Date.now();
   idbEcrire('lignes2',{d:lignesDate,l:lignes});
   return lignes;}
 let _refond=false;
 async function rafraichirLignesFond(){if(_refond)return;_refond=true;
   try{const items=await gTout(`/sites/${cfg.site}/lists/${cfg.lLignes}/items?$expand=fields($select=${CHAMPS_LIGNE})&$top=999`);
-    lignes=items.filter(it=>it.fields).map(it=>({...it.fields,id:it.id}));_lidx=null;lignesDate=Date.now();
-    idbEcrire('lignes2',{d:lignesDate,l:lignes});_rap=null;
+    lignes=items.filter(it=>it.fields).map(it=>({...it.fields,id:it.id}));_lidx=null;_etats=null;lignesDate=Date.now();
+    idbEcrire('lignes2',{d:lignesDate,l:lignes});
     toast('🗄️ Lignes comptables mises à jour ('+lignes.length.toLocaleString('fr-FR')+')');rendre();}
   catch(e){console.warn('[cache]',e.message);}_refond=false;}
 function lignesDe(cle){
@@ -405,35 +375,6 @@ function lignesDe(cle){
     lignes.forEach(l=>{const k=l.CleUnique;if(!_lidx.has(k))_lidx.set(k,[]);_lidx.get(k).push(l);});
     _lidx.forEach(a=>a.sort((x,y)=>(x.NumeroLigne||0)-(y.NumeroLigne||0)));}
   return _lidx.get(cle)||[];}
-
-async function metaSage(){
-  if(cfg.sgurl){const enc=btoa(unescape(encodeURIComponent(cfg.sgurl))).replace(/=+$/,'').replace(/\+/g,'-').replace(/\//g,'_');
-    return gGet('/shares/u!'+enc+'/driveItem');}
-  return gGet(`/drives/${cfg.sgdrive}/root:${cfg.sgpath}`);}
-async function chargerSage(){
-  try{let f;
-    if(cfg.sgurl)f=await lireFichierPartage(cfg.sgurl);
-    else{const meta=await gGet(`/drives/${cfg.sgdrive}/root:${cfg.sgpath}`);
-      const t=await jeton();
-      const r=await fetch(`https://graph.microsoft.com/v1.0/drives/${cfg.sgdrive}/root:${cfg.sgpath}:/content`,
-        {headers:{Authorization:'Bearer '+t}});
-      if(!r.ok)throw new Error('sage-achats.json introuvable (HTTP '+r.status+') — lancez ⟳ Actualiser Sage');
-      f={texte:await r.text(),nom:meta.name,modifie:meta.lastModifiedDateTime};}
-    let j=JSON.parse(f.texte);
-    if(Array.isArray(j)){const env=j.filter(x=>x&&Array.isArray(x.pieces));
-      j=env.length?env.flatMap(x=>x.pieces):j;}
-    else j=j.pieces||j.data||[];
-    sage=(j||[]).map(o=>({r:String(o.r??o.ref??''),refNorm:numNorm(o.r??o.ref),
-      ht:r2(Number(o.h??o.ht??0)),ttc:(o.ttc==null?null:r2(Number(o.ttc))),
-      a:(o.a==null?null:r2(Number(o.a))),aux:o.aux||'',tiers:o.t??o.tiers??'',
-      d:String(o.d??o.date??'').slice(0,10),
-      sections:o.s||o.sections||[],comptes:o.c||o.comptes||[]})).filter(g=>g.r);
-    // Sens comptable : si la majorité des montants est négative, on retourne tout.
-    const neg=sage.filter(g=>g.ht<0).length;
-    if(neg>sage.length*0.6)sage.forEach(g=>{g.ht=-g.ht;if(g.ttc!=null)g.ttc=-g.ttc;if(g.a!=null)g.a=-g.a;});
-    sageMeta={nom:f.nom,modifie:f.modifie,n:sage.length};_pmap=null;_pdig=null;
-  }catch(e){sage=null;sageMeta={erreur:e.message};console.warn('[sage]',e.message);}}
-
 async function chargerOverrides(){
   try{const items=await gTout(`/sites/${cfg.site}/lists/${cfg.lOverride}/items?$expand=fields($select=Title,field_1,field_2,field_3,field_4,field_5)&$top=500`);
     overrides=items.map(it=>{const r=it.fields||{};return{_id:it.id,
@@ -529,96 +470,54 @@ async function journaliser(cle,num,entrees,motif){
       Avant:String(e.avant??''),Apres:String(e.apres??''),
       Utilisateur:moi(),Motif:motif||'—',Horodatage:h}});}
     catch(err){console.error('[journal]',err);}}}
-
-/* ── Rapprochement Sage ↔ IA (cascade P1/P2) ──
-   P1 : numéro normalisé + montant de référence identiques (au centime).
-   P2 : numéro seul → rapproché, écart SIGNALÉ (jamais masqué en « absente »).
-   Plusieurs candidats non départagés → ambiguë, pas d'appariement au hasard. */
-const TOL=0.02;
-let _rap=null,_pmap=null,_pdig=null,_lidx=null;
-function pieceDe(f){
-  if(!sage)return null;
-  if(!_pmap){_pmap=new Map();_pdig=new Map();
-    sage.forEach(g=>{if(g.refNorm&&!_pmap.has(g.refNorm))_pmap.set(g.refNorm,g);
-      const dk=digDe(g.refNorm);
-      if(dk)_pdig.set(dk,_pdig.has(dk)?null:g);});}   // collision → null = inutilisable
-  const direct=_pmap.get(numNorm(f.NumeroFacture));
-  if(direct)return direct;
-  const dk=digDe(f.NumeroFacture);
-  return(dk&&_pdig.get(dk))||null;}
-/* Comparaison analytique IA vs Sage (codes de sections, pas de montants dans l'export).
-   Équivalences explicites (cfg.equivSections) : sections déclarées interchangeables
-   — ex. MORBIH5601=MORBIH5602 (une seule agence dans les faits). PAS de règle de
-   préfixe : LOIREA4402/4403 = Nantes Sud/Nord, deux agences bien distinctes. */
-let _eqMap=null,_eqSrc=null;
-function eqSection(x){
-  if(_eqSrc!==cfg.equivSections){_eqSrc=cfg.equivSections;_eqMap={};
-    String(cfg.equivSections||'').split(/[;\n]+/).forEach(gr=>{
-      const m=gr.split(/[=,]/).map(t=>t.trim().toUpperCase()).filter(Boolean);
-      if(m.length>1)m.forEach(t=>{_eqMap[t]=m[0];});});}
-  const k=String(x||'').trim().toUpperCase();
-  return _eqMap[k]||k;}
-function anaDiff(f,lg,g){
-  g=g||pieceDe(f);if(!g)return null;
-  const sageRaw=(g.sections||[]).filter(Boolean);
-  if(!sageRaw.length)return null;                 // pièce Sage sans analytique (ex. 488 seul) : pas comparable
-  const iaRaw=[...new Set((lg||lignesDe(f.CleUnique)).map(l=>sectionDe(l.EtablissementAffecte)).filter(Boolean))];
-  if(!iaRaw.length)return null;
-  const sageEq=sageRaw.map(eqSection);
-  const iaHors=iaRaw.filter(x=>!sageEq.includes(eqSection(x)));
-  return{ia:iaRaw,sage:sageRaw,iaHors,ok:!iaHors.length};}
-/* État d'export : verrou SharePoint (Statut) croisé avec la preuve Sage (488 soldé) */
-function etatExport(f){
-  const m=String(f.Statut||'').match(/Export[ée]\s*(\S+)?/i);
-  if(!m)return null;
-  const lot=m[1]||'?';
-  let quand=null;const dm=lot.match(/^IMP-(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/);
-  if(dm)quand=new Date(+dm[1],+dm[2]-1,+dm[3],+dm[4],+dm[5],+dm[6]);
-  const g=pieceDe(f);
-  const solde=!!(g&&g.a!=null&&Math.abs(g.a)<=TOL&&Math.abs(g.ht)>0.005);
-  const somme=r2(lignesDe(f.CleUnique).reduce((x,l)=>x+pa(l.MontantHT),0));
-  const conforme=solde?Math.abs(Math.abs(g.ht)-somme)<=TOL:null;
-  const heures=quand?(Date.now()-quand)/3600000:null;
-  return{lot,quand,solde,conforme,heures,retard:!solde&&heures!=null&&heures>48};}
+/* ═══ CIRCUIT SAGE : statuts, contrôles, écriture prévue ══════════
+   Cycle de vie (colonne Statut de la liste Factures) :
+   À traiter → (À vérifier → Validée) → Envoyée à Sage → Intégrée Sage / Rejet Sage
+   + Bloquée (retenue par la compta). « À vérifier » est CALCULÉ ici à partir
+   des contrôles ; seuls Validée et Bloquée sont écrits par la console,
+   Envoyée / Intégrée / Rejet par les workflows de nuit (n8n). */
+const ST={ATRAITER:'À traiter',VALIDEE:'Validée',BLOQUEE:'Bloquée',
+  ENVOYEE:'Envoyée à Sage',INTEGREE:'Intégrée Sage',REJET:'Rejet Sage'};
+const TOL=0.01;
+const ALERTE_JOURS=3;
+let _etats=null,_lidx=null,_dbl=null;
+const vrai=v=>v===true||v==='true'||v===1||v==='1'||v==='Oui'||v==='oui';
+const aRevoirIA=f=>vrai(f.OData__A_Revoir??f._A_Revoir);
+const codeTiersDe=f=>String(f.CODETIERSFOURNISSEUR||'').trim();
+const estRachat=f=>/rachat|bordereau/i.test(String(f.Typededocument||''));
+const estAvoir=f=>/avoir/i.test(String(f.Typededocument||''));
+const ageJours=f=>{const d=new Date(f.DateTraitement||f.Created||'');return isNaN(d)?0:Math.floor((Date.now()-d)/86400000);};
+function avantBascule(f){
+  if(!cfg.dateBascule)return false;
+  const d=String(f.Created||f.DateTraitement||'').slice(0,10);
+  return !!d&&d<cfg.dateBascule;}
 function sommeLignesHT(cle){return r2(lignesDe(cle).reduce((s,l)=>s+pa(l.MontantHT),0));}
-function rapprocher(){
-  if(_rap)return _rap;
-  const expNorm=new Set(rows.filter(f=>etatExport(f)).map(f=>numNorm(f.NumeroFacture)));
-  const fac=rows.filter(f=>dansPer(f.DateFacture)&&!etatExport(f));
-  const parNorm={};fac.forEach(f=>{const n=numNorm(f.NumeroFacture);if(n)(parNorm[n]=parNorm[n]||[]).push(f);});
-  const parDig={};fac.forEach(f=>{const k=digDe(f.NumeroFacture);if(k)(parDig[k]=parDig[k]||[]).push(f);});
-  const R={manquantes:[],ecarts:[],ok:[],ambigues:[],sansSage:[]};
-  (sage||[]).forEach(g=>{
-    if(!dansPer(g.d))return;
-    if(expNorm.has(g.refNorm))return;   // exportée : suivie dans « Lots générés », plus dans le flux
-    if(modeApp==='cible'&&(g.a==null||g.a<=0.005))return;   // cible : seuls les 488 débiteurs
-    const cand=parNorm[g.refNorm]||[];
-    if(!cand.length){
-      // Passe 3 : préfixe/suffixe alphabétique ignoré (« N-26067020 » vs « 26067020 »),
-      // apparié UNIQUEMENT si montant au centime et candidat unique.
-      const dk=digDe(g.refNorm);
-      const cd=(dk&&parDig[dk])||[];
-      if(cd.length){
-        const mS3=refSage(g);
-        const p3=cd.filter(f=>Math.abs(refIA(f,modeApp==='cible'?sommeLignesHT(f.CleUnique):null)-mS3)<=TOL);
-        if(p3.length===1){R.ok.push({g,f:p3[0],ecart:0,partiel:true});return;}
-      }
-      R.manquantes.push({g});return;}
-    const mS=refSage(g);
-    const p1=cand.filter(f=>Math.abs(refIA(f,modeApp==='cible'?sommeLignesHT(f.CleUnique):null)-mS)<=TOL);
-    if(p1.length===1){R.ok.push({g,f:p1[0],ecart:0});return;}
-    if(p1.length>1){R.ambigues.push({g,cand:p1,raison:'même numéro ET même montant'});return;}
-    if(cand.length===1){const f=cand[0];
-      const mI=refIA(f,modeApp==='cible'?sommeLignesHT(f.CleUnique):null);
-      R.ecarts.push({g,f,ecart:r2(mS-mI),mI,mS});return;}
-    R.ambigues.push({g,cand,raison:'plusieurs factures, aucune au bon montant'});});
-  const vues=new Set([...R.ok,...R.ecarts].map(x=>x.f.CleUnique));
-  R.sansSage=fac.filter(f=>!vues.has(f.CleUnique));
-  _rap=R;return R;}
 
-/* ── Contrôles d'éligibilité à l'import (liste DAF) ── */
-function controles(f,lg,g){
-  const ko=[];
+/* Doublons : même fournisseur + même numéro. Un groupe non tranché bloque le départ. */
+const cleGroupe=g=>g.map(x=>x.CleUnique||'').sort().join('+').slice(0,250);
+function groupesDoublons(toutesPeriodes){
+  const grp={};rows.filter(f=>toutesPeriodes||dansPer(f.DateFacture)).forEach(f=>{
+    const num=numNorm(f.NumeroFacture);if(!num)return;
+    const k=String(f.SIRET||f.Fournisseur||'').slice(0,9)+'|'+num;(grp[k]=grp[k]||[]).push(f);});
+  return Object.values(grp).filter(g=>g.length>1)
+    .map(g=>({g,cle:cleGroupe(g),dec:decisions[cleGroupe(g)]||null}));}
+function doublonsOuverts(){
+  if(_dbl)return _dbl;_dbl=new Set();
+  groupesDoublons(true).filter(x=>!x.dec).forEach(x=>x.g.forEach(f=>_dbl.add(f.CleUnique)));
+  return _dbl;}
+
+/* Contrôles avant départ vers Sage.
+   ko     = bloquant : la facture ne peut pas partir tant que ce n'est pas corrigé ;
+   doutes = la compta doit regarder puis VALIDER (ou corriger). */
+function controles(f,lg){
+  const ko=[],doutes=[];
+  if(estRachat(f))ko.push('bordereau de rachat : hors périmètre, à saisir à la main');
+  const num=String(f.NumeroFacture||'').trim();
+  if(!num)ko.push('n° de facture absent');
+  else if(num.length>17)ko.push('n° de facture > 17 caractères (limite Sage)');
+  if(!codeTiersDe(f))ko.push('code tiers Sage manquant');
+  if(!String(f.DateFacture||'').trim())ko.push('date de facture absente');
+  if(!String(f.DateEcheance||'').trim())ko.push("date d'échéance absente");
   if(!lg.length)ko.push('aucune ligne comptable');
   const sc=lg.filter(l=>!String(l.CompteComptable||'').trim()).length;
   const sa=lg.filter(l=>!String(l.EtablissementAffecte||'').trim()).length;
@@ -626,71 +525,103 @@ function controles(f,lg,g){
   if(sc)ko.push(sc+' ligne(s) sans compte de charge');
   if(sa)ko.push(sa+' ligne(s) sans agence');
   if(ss)ko.push(ss+' ligne(s) : agence sans section analytique');
-  if(!String(f.DateEcheance||'').trim())ko.push("date d'échéance absente");
-  if(g&&g.d&&f.DateFacture){const mS=g.d.slice(0,7),mI=String(f.DateFacture).slice(0,7);
-    if(mS!==mI)ko.push(`date hors du mois comptable (IA ${mI} / Sage ${mS})`);}
   const somme=r2(lg.reduce((s,l)=>s+pa(l.MontantHT),0));
-  if(modeApp==='cible'&&g&&g.a!=null&&Math.abs(somme-Math.abs(g.a))>TOL)
-    ko.push(`Σ charges ${fa(somme)} € ≠ 488600 ${fa(Math.abs(g.a))} € — Sage refusera`);
-  const warn=[];
+  const ht=Math.abs(pa(f.TotalHT)),tva=Math.abs(pa(f.TVA)),ttc=Math.abs(pa(f.TotalTTC));
+  if(lg.length&&Math.abs(Math.abs(somme)-ht)>TOL)ko.push(`Σ lignes ${fa(somme)} € ≠ total HT ${fa(ht)} €`);
+  if(!ttc)ko.push('total TTC absent');
+  else if(Math.abs(ht+tva-ttc)>TOL)ko.push(`HT + TVA (${fa(r2(ht+tva))} €) ≠ TTC ${fa(ttc)} €`);
   if(planC&&Object.keys(planC).length){
     const abs=[...new Set(lg.map(l=>String(l.CompteComptable||'').trim()).filter(c=>c&&cptConnu(c)===false))];
-    if(abs.length)(planFiable?ko:warn).push(abs.length+' compte(s) absent(s) du plan comptable : '+abs.slice(0,3).join(', ')+(planFiable?'':' (liste PlanComptable à vérifier)'));}
-  const d=anaDiff(f,lg,g);
-  if(d&&!d.ok)warn.push('imputation ≠ Sage — IA : '+d.iaHors.join(', ')+' · Sage : '+d.sage.join(', '));
-  return{ko,warn,somme};}
+    if(abs.length)(planFiable?ko:doutes).push(abs.length+' compte(s) absent(s) du plan comptable : '+abs.slice(0,3).join(', ')+(planFiable?'':' (liste PlanComptable à vérifier)'));}
+  if(doublonsOuverts().has(f.CleUnique))ko.push('doublon possible non tranché (voir 🧬 Doublons)');
+  if(aRevoirIA(f))doutes.push("marquée « à revoir » par l'IA");
+  return{ko,doutes,somme};}
 
-/* ── Construction des écritures d'import (488 → G → A, regroupées) ── */
-/* Libellé automatique : fournisseur + période (lue sur les lignes si le
-   fournisseur l'indique, sinon mois de la date de facture). Sans numéro de
-   facture — il a sa colonne dédiée (demande DAF/Anne du 20/08). */
-function libAuto(f,lg){
-  const four=String(f.Fournisseur||'').slice(0,40);
-  let per='';
-  for(const l of(lg||[])){
-    const m=String(l.Designation||'').match(/du\s+(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4})\s+au\s+(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4})/i);
-    if(m){per='du '+m[1]+' au '+m[2];break;}}
-  if(!per){const d=String(f.DateFacture||'').slice(0,10);
-    if(d)per=d.slice(5,7)+'/'+d.slice(0,4);}
-  return (four+(per?' '+per:'')).slice(0,69);}
-const COLS='JOURNAL;Date comptable;N° de facture ;N° compte general;Libellé écriture;N° ;N° section ;Débit ;Crédit ;Type';
-function ecritures(c){
-  const f=c.f,out=[];const dateC=(f.DateFacture||'').slice(0,10);
-  const num=String(f.NumeroFacture||'').slice(0,30);
-  const four=String(f.Fournisseur||'').slice(0,40);
-  const tiers=c.g&&c.g.aux?String(c.g.aux).trim():'';
-  const lib=String(f.LibelleEcriture||'').trim().slice(0,69)||libAuto(f,c.lg);
-  const L=(cpt,deb,cre,typ,sec)=>out.push({j:cfg.journalImport,d:dateC,n:num,cpt,
-    tiers:typ==='G'?tiers:'',lib,st:typ==='A'?cfg.structure:'',sec:sec||'',
-    deb:r2(deb),cre:r2(cre),typ});
-  const parCpt={},parCptSec={};
-  c.lg.forEach(l=>{const m=r2(pa(l.MontantHT));if(!m)return;
-    const cpt=String(l.CompteComptable||'').trim(),sec=sectionDe(l.EtablissementAffecte);
-    parCpt[cpt]=r2((parCpt[cpt]||0)+m);
-    parCptSec[cpt+'|'+sec]=r2((parCptSec[cpt+'|'+sec]||0)+m);});
-  L(cfg.compte488,0,c.somme,'G','');                       // 1. contrepartie 488 au crédit
-  Object.keys(parCpt).sort().forEach(cpt=>{                // 2. par compte : G puis A
-    L(cpt,parCpt[cpt],0,'G','');
-    Object.keys(parCptSec).filter(k=>k.startsWith(cpt+'|')).sort()
-      .forEach(k=>L(cpt,parCptSec[k],0,'A',k.slice(cpt.length+1)));});
-  return out;}
-function totaux(cands){let deb=0,cre=0,nl=0;
-  cands.forEach(c=>ecritures(c).forEach(e=>{nl++;if(e.typ==='G'){deb+=e.deb;cre+=e.cre;}}));
-  return{deb:r2(deb),cre:r2(cre),nl};}
+/* État d'une facture dans le circuit. verrou = plus modifiable dans la console. */
+function etatDe(f){
+  if(!_etats)_etats=new Map();
+  const k=f.CleUnique||f._id;
+  if(_etats.has(k))return _etats.get(k);
+  const s=String(f.Statut||'').trim();let e;
+  if(/^Export/i.test(s))e={code:'ancien',lib:'Ancien circuit (YOOZ)',verrou:true};
+  else if(avantBascule(f))e={code:'ancien',lib:'Avant la bascule (YOOZ)',verrou:true};
+  else if(s===ST.ENVOYEE)e={code:'envoyee',lib:ST.ENVOYEE,verrou:true};
+  else if(s===ST.INTEGREE)e={code:'integree',lib:ST.INTEGREE,verrou:true};
+  else if(s===ST.BLOQUEE)e={code:'bloquee',lib:ST.BLOQUEE};
+  else if(s===ST.REJET)e={code:'rejet',lib:ST.REJET,c:controles(f,lignesDe(f.CleUnique))};
+  else{const c=controles(f,lignesDe(f.CleUnique));
+    if(c.ko.length)e={code:'averifier',lib:'À corriger',c,bloquant:true};
+    else if(c.doutes.length&&s!==ST.VALIDEE)e={code:'averifier',lib:'À valider',c,bloquant:false};
+    else e={code:'prete',lib:s===ST.VALIDEE?'Validée — partira cette nuit':'Partira cette nuit',c};}
+  _etats.set(k,e);return e;}
+const TAG_ETAT={prete:'v',averifier:'o',bloquee:'g',envoyee:'b',integree:'v',rejet:'r',ancien:'g'};
+const ICO_ETAT={prete:'🌙',averifier:'⚠️',bloquee:'⛔',envoyee:'📤',integree:'✅',rejet:'❌',ancien:'🗄️'};
+function tagEtat(e){const cl=e.code==='averifier'&&e.bloquant?'r':TAG_ETAT[e.code]||'g';
+  return `<span class="tag ${cl}">${ICO_ETAT[e.code]||''} ${esc(e.lib)}</span>`;}
 
-/* ── Exclusions d'import ── */
-function exclSave(){lss('tnc2_excl',JSON.stringify(exclusions));}
-function exclure(cle){const f=rows.find(r=>r.CleUnique===cle);if(!f)return;
-  const m=prompt(`Exclure « ${f.NumeroFacture} » de l'import.\nMotif (journalisé) :`,'Saisie directe dans Sage');
+/* ── Actions sur le statut (tracées dans le journal des corrections) ── */
+async function ecrireStatut(f,champs,champJournal,motif){
+  const avant=f.Statut||'';
+  try{await gWrite('PATCH',`/sites/${cfg.site}/lists/${cfg.lFactures}/items/${f._id}/fields`,champs);}
+  catch(e){ // colonne annexe absente (ValideParN1, MotifBlocage…) : on écrit au moins le statut
+    await gWrite('PATCH',`/sites/${cfg.site}/lists/${cfg.lFactures}/items/${f._id}/fields`,{Statut:champs.Statut});
+    toast('⚠️ Statut enregistré, mais pas les informations annexes ('+e.message+')',6000);}
+  Object.assign(f,champs);_etats=null;
+  journaliser(f.CleUnique,f.NumeroFacture||'',[{cible:'Facture',champ:champJournal,avant,apres:champs.Statut}],motif||'—');}
+async function valider(cle){
+  const f=rows.find(r=>r.CleUnique===cle);if(!f)return;
+  const e=etatDe(f);
+  if(e.code!=='averifier'){toast('Rien à valider sur cette facture');return;}
+  if(e.bloquant){toast('⛔ Corrigez d\'abord : '+e.c.ko.join(' · '),7000);return;}
+  const m=prompt(`Valider « ${f.NumeroFacture} » (${f.Fournisseur}) ?\nElle partira dans Sage la nuit prochaine.\n\nCommentaire (facultatif, journalisé) :`,'Affectation vérifiée');
   if(m===null)return;
-  exclusions[cle]={motif:m,date:new Date().toISOString(),user:moi(),num:f.NumeroFacture,four:f.Fournisseur};
-  exclSave();journaliser(cle,f.NumeroFacture,[{cible:'Facture',champ:'Exclusion import',avant:'',apres:m}],m);
-  rendre();toast('🚫 Exclue de l\'import');}
-function reintegrer(cle){const e=exclusions[cle];if(!e)return;
-  delete exclusions[cle];exclSave();
-  journaliser(cle,e.num,[{cible:'Facture',champ:'Exclusion import',avant:e.motif,apres:'(réintégrée)'}],'Réintégration');
-  rendre();toast('↩️ Réintégrée');}
+  try{await ecrireStatut(f,{Statut:ST.VALIDEE,ValideParN1:moi(),DateValidationN1:new Date().toISOString()},'Validation',m);
+    toast('✓ Validée — partira cette nuit');rendre();if(ficheCle===cle)ouvrirFiche(cle);}
+  catch(err){toast('⛔ '+err.message);}}
+async function bloquer(cle){
+  const f=rows.find(r=>r.CleUnique===cle);if(!f)return;
+  if(etatDe(f).verrou){toast('⛔ Facture déjà envoyée à Sage');return;}
+  const m=prompt(`Bloquer « ${f.NumeroFacture} » (${f.Fournisseur}) ?\nElle ne partira pas dans Sage tant qu'elle n'est pas débloquée.\n\nMotif (obligatoire, journalisé) :`,'');
+  if(!m){if(m!==null)toast('Blocage annulé — motif obligatoire');return;}
+  try{await ecrireStatut(f,{Statut:ST.BLOQUEE,MotifBlocage:m},'Blocage',m);
+    toast('⛔ Bloquée');rendre();if(ficheCle===cle)ouvrirFiche(cle);}
+  catch(err){toast('⛔ '+err.message);}}
+async function debloquer(cle){
+  const f=rows.find(r=>r.CleUnique===cle);if(!f)return;
+  const m=prompt(`Débloquer « ${f.NumeroFacture} » ?\nElle repartira dans le circuit normal (contrôles puis départ la nuit).\n\nMotif (journalisé) :`,'Blocage levé');
+  if(m===null)return;
+  try{await ecrireStatut(f,{Statut:ST.ATRAITER,MotifBlocage:''},'Déblocage',m);
+    toast('↩️ Débloquée');rendre();if(ficheCle===cle)ouvrirFiche(cle);}
+  catch(err){toast('⛔ '+err.message);}}
+async function remettreEnCirculation(cle){
+  const f=rows.find(r=>r.CleUnique===cle);if(!f)return;
+  const m=prompt(`Renvoyer « ${f.NumeroFacture} » vers Sage la nuit prochaine ?\nÀ faire APRÈS avoir corrigé la cause du rejet.\n\nQu'avez-vous corrigé ? (journalisé)`,'');
+  if(!m){if(m!==null)toast('Annulé — précisez la correction');return;}
+  try{await ecrireStatut(f,{Statut:ST.ATRAITER},'Remise en circulation après rejet',m);
+    toast('🔁 Remise en circulation');rendre();if(ficheCle===cle)ouvrirFiche(cle);}
+  catch(err){toast('⛔ '+err.message);}}
+function boutonsEtat(f,e,court){
+  const c=esc(f.CleUnique);const B=(fn,lib,cl,titre)=>`<button class="b ${cl||''}" title="${titre||''}" onclick="${fn}('${c}')">${lib}</button>`;
+  if(e.code==='averifier')return (e.bloquant?'':B('valider',court?'✓':'✓ Valider','principal','Valider : partira cette nuit'))+B('bloquer',court?'⛔':'⛔ Bloquer','','Retenir la facture');
+  if(e.code==='prete')return B('bloquer',court?'⛔':'⛔ Bloquer','','Retenir la facture');
+  if(e.code==='bloquee')return B('debloquer','↩️ Débloquer');
+  if(e.code==='rejet')return B('remettreEnCirculation','🔁 Renvoyer cette nuit','principal','Après correction de la cause du rejet');
+  return '';}
 
+/* ── Écriture prévue dans Sage (ce que l'intégrateur écrira) ──
+   Facture : charges et TVA au débit, fournisseur (TTC) au crédit. Avoir : l'inverse.
+   Une ligne par compte de charge, ventilée par section analytique. */
+function ecritureSage(f,lg){
+  const parCpt={};
+  lg.forEach(l=>{const m=r2(pa(l.MontantHT));if(!m)return;
+    const cpt=String(l.CompteComptable||'').trim(),sec=sectionDe(l.EtablissementAffecte)||'?';
+    const x=parCpt[cpt]=parCpt[cpt]||{cpt,mt:0,secs:{}};
+    x.mt=r2(x.mt+m);x.secs[sec]=r2((x.secs[sec]||0)+m);});
+  const charges=Object.values(parCpt).sort((a,b)=>a.cpt.localeCompare(b.cpt))
+    .map(x=>({cpt:x.cpt,mt:x.mt,secs:Object.entries(x.secs).map(([sec,mt])=>({sec,mt}))}));
+  const tva=Math.abs(pa(f.TVA)),ttc=Math.abs(pa(f.TotalTTC));
+  const totalDebit=r2(charges.reduce((s,x)=>s+x.mt,0)+tva);
+  return{charges,tva,ttc,avoir:estAvoir(f),tiers:codeTiersDe(f),equilibre:Math.abs(totalDebit-ttc)<0.005,ecart:r2(totalDebit-ttc)};}
 /* ── Webhooks n8n ── */
 async function retraiter(cles,motif,contexte){
   const fs=cles.map(c=>rows.find(r=>r.CleUnique===c)).filter(f=>f&&String(f.LienFacture||'').startsWith('http'));
@@ -722,8 +653,8 @@ function lancerAnalyse(){
   return analyserIA(c.cle,c.ctx,o);}
 async function analyserIA(cle,ctx,observation){
   const f=rows.find(r=>r.CleUnique===cle);if(!f)return;
-  openMo(`<h3>🔎 Analyse de l'écart</h3><div class="sous">${esc(f.Fournisseur)} — ${esc(f.NumeroFacture)}</div>
-    <div class="chargeur"><span class="spin"></span>L'IA lit la facture et compare à Sage…</div>`,true);
+  openMo(`<h3>🔎 Analyse IA</h3><div class="sous">${esc(f.Fournisseur)} — ${esc(f.NumeroFacture)}</div>
+    <div class="chargeur"><span class="spin"></span>L'IA relit la facture…</div>`,true);
   const lg=lignesDe(cle);
   const consigne=(consignes||[]).filter(c=>{const m=(c.motif||'').toLowerCase().trim();
     return m&&String(f.Fournisseur||'').toLowerCase().includes(m);})
@@ -744,7 +675,7 @@ async function analyserIA(cle,ctx,observation){
     let d;try{d=JSON.parse(txt)}catch(e){d={diagnostic:txt}}
     if(Array.isArray(d))d=d[0]||{};if(d.output)d=d.output;
     window._propWorker=String(d.modificationWorker||'');
-    openMo(`<h3>🔎 Analyse de l'écart</h3>
+    openMo(`<h3>🔎 Analyse IA</h3>
       <div class="sous">${esc(f.Fournisseur)} — ${esc(f.NumeroFacture)}
         ${f.LienFacture?` · <a href="${esc(f.LienFacture)}" target="_blank">PDF</a>`:''}</div>
       ${corps.observation?`<div style="border-left:3px solid var(--violet);background:var(--violet-l);padding:7px 11px;border-radius:0 7px 7px 0;font-size:12px;margin-bottom:10px"><b>Votre question :</b> ${esc(corps.observation)}</div>`:''}
@@ -770,7 +701,7 @@ async function analyserIA(cle,ctx,observation){
         </div></div>`:''}
       ${d.autresPistes?`<div style="margin-top:10px;font-size:12px;color:var(--g500)"><b>Autres pistes :</b> ${esc(d.autresPistes)}</div>`:''}
       <div style="text-align:right;margin-top:14px"><button class="b" onclick="closeMo()">Fermer</button></div>`,true);}
-  catch(e){openMo(`<h3>🔎 Analyse de l'écart</h3><div class="alerte">⚠️ ${esc(e.message)} — vérifiez le webhook dans ⚙️ Paramètres et que le workflow n8n est actif.</div>
+  catch(e){openMo(`<h3>🔎 Analyse IA</h3><div class="alerte">⚠️ ${esc(e.message)} — vérifiez le webhook dans ⚙️ Paramètres et que le workflow n8n est actif.</div>
     <div style="text-align:right"><button class="b" onclick="closeMo()">Fermer</button></div>`);}}
 async function copierPropositionWorker(numFacture){
   const txt=window._propWorker||'';
@@ -794,194 +725,161 @@ function aller(v){vueActive=v;
   document.querySelectorAll('.nit').forEach(e=>e.classList.toggle('on',e.dataset.v===v));
   rendre();}
 function rendre(){
-  const V={tb:vTB,ec:vEC,im:vIM,fi:vFI,co:vCO,db:vDB,tt:vTT};
+  const V={tb:vTB,av:vAV,pn:vPN,ss:vSS,fi:vFI,co:vCO,db:vDB,tt:vTT};
   (V[vueActive]||vTB)();
   majBadges();}
 const tagDoc=f=>{const t=String(f&&f.Typededocument||'');
   if(/avoir/i.test(t))return '<span class="tag r">AVOIR</span>';
   if(/rachat|bordereau/i.test(t))return '<span class="tag" style="background:var(--violet-l);color:var(--violet)">RACHAT</span>';
   return '';};
-const refTTCSage=g=>g?((g.ttc!=null&&Math.abs(g.ttc)>0.005)?Math.abs(g.ttc):(g.ht!=null?Math.abs(g.ht):null)):null;
-const duoIS=(ia,sg)=>{
-  if(sg==null)return `<span class="duo"><span class="ia">${fa(ia)}</span><span class="sep">|</span><span style="color:var(--g300)">—</span></span>`;
-  const e=r2(ia-sg);
-  return `<span class="duo"><span class="ia">${fa(ia)}</span><span class="sep">|</span><span class="sg">${fa(sg)}</span></span>
-   <span class="${Math.abs(e)<=0.02?'ecart-ok':'ecart-ko'}" style="font-size:11px">${Math.abs(e)<=0.02?'✓':fa(e)+' €'}</span>`;};
-const cleGroupe=g=>g.map(x=>x.CleUnique||'').sort().join('+').slice(0,250);
-function groupesDoublons(){
-  const grp={};rows.filter(f=>dansPer(f.DateFacture)).forEach(f=>{
-    const num=numNorm(f.NumeroFacture);if(!num)return;
-    const k=String(f.SIRET||f.Fournisseur||'').slice(0,9)+'|'+num;(grp[k]=grp[k]||[]).push(f);});
-  return Object.values(grp).filter(g=>g.length>1)
-    .map(g=>({g,cle:cleGroupe(g),dec:decisions[cleGroupe(g)]||null}));}
+function parEtat(){
+  const P={prete:[],averifier:[],bloquee:[],envoyee:[],integree:[],rejet:[],ancien:[]};
+  rows.forEach(f=>{const e=etatDe(f);(P[e.code]=P[e.code]||[]).push({f,e});});
+  return P;}
 function majBadges(){
   const st=(id,v)=>{const e=document.getElementById(id);if(e)e.textContent=v;};
-  if(sage&&lignes){const R=rapprocher();
-    st('n-ec',R.ecarts.length+R.manquantes.length);
-    st('n-im',candidatsImport().filter(c=>!c.ko.length&&!c.exclu).length);
-    const lues=R.ok.length+R.ecarts.length;
-    st('n-fi',lues?Math.round(R.ok.length/lues*100)+'%':'—');}
+  if(lignes){const P=parEtat();
+    st('n-av',P.averifier.length+P.rejet.length);
+    st('n-pn',P.prete.length);
+    st('n-ss',P.rejet.length||'—');
+    const T=P.prete.length+P.averifier.length;
+    st('n-fi',T?Math.round(P.prete.filter(x=>String(x.f.Statut||'')!==ST.VALIDEE).length/T*100)+'%':'—');}
   st('n-tt',rows.filter(f=>dansPer(f.DateFacture)).length);
   if(consignes)st('n-co',consignes.filter(c=>c.actif).length);
-  st('n-db',groupesDoublons().filter(x=>!x.dec).length);
-  const sm=document.getElementById('sagemaj');
-  if(sm){if(sageMeta&&sageMeta.modifie){
-      const h=(Date.now()-new Date(sageMeta.modifie))/3600000;
-      const cl=h<24?'#7be3a8':h<72?'#ffd27a':'#ff9c9c';
-      sm.innerHTML='<span class="pt" style="background:'+cl+'"></span>Sage : '+fdh(sageMeta.modifie)+' · '+(sageMeta.n||0)+' pièces';
-      sm.title='Fichier sage-achats.json du '+fdh(sageMeta.modifie)+(h>=24?' — plus de '+Math.floor(h/24)+' j, pensez à ⟳':'');}
-    else sm.innerHTML='<span class="pt" style="background:#ff9c9c"></span>Sage : non chargé';}}
-
-function sourcesPretes(){
-  if(!sage)return `<div class="vide"><div class="gi">🔗</div><div class="gt">Données Sage non chargées</div>
-    <div style="margin-top:6px;font-size:12px">${sageMeta&&sageMeta.erreur?esc(sageMeta.erreur):"Le fichier sage-achats.json n'a pas encore été déposé sur SharePoint."}</div>
-    <div style="margin-top:12px"><button class="b principal" onclick="actualiserSage()">⟳ Actualiser Sage</button>
-    <button class="b" onclick="boot(true)">↻ Recharger</button>
-    <button class="b" onclick="ouvrirParams()">⚙️ Paramètres</button></div></div>`;
-  if(!lignes)return `<div class="vide"><div class="gi">⏳</div><div class="gt">Lignes comptables en cours de chargement…</div></div>`;
-  return null;}
+  st('n-db',groupesDoublons().filter(x=>!x.dec).length);}
+function majBandeau(){
+  const b=document.getElementById('bandeau-test');if(!b)return;
+  if(!cfg.dateBascule){b.innerHTML='🧪 <b>Phase de test</b> — date de bascule non définie : toutes les factures sont traitées comme si elles devaient partir dans Sage, y compris celles déjà saisies par YOOZ. Rien ne part tant que les traitements de nuit ne sont pas activés. À renseigner dans ⚙️ Paramètres avant la mise en production.';
+    b.classList.add('on');}
+  else b.classList.remove('on');}
+function chargement(titre){
+  if(lignes)return null;
+  return `<h1>${titre}</h1><div class="vide"><div class="gi">⏳</div><div class="gt">Lignes comptables en cours de chargement…</div></div>`;}
+const totalTTC=L=>r2(L.reduce((s,x)=>s+Math.abs(pa(x.f.TotalTTC)),0));
+const ageHtml=f=>{const a=ageJours(f);return `<span style="${a>ALERTE_JOURS?'color:var(--rouge);font-weight:700':''}">${a} j</span>`;};
 
 /* ── 🏠 Tableau de bord ── */
 function vTB(){
   const $=document.getElementById('vue');
-  const bloc=sourcesPretes();
-  if(bloc){$.innerHTML=`<h1>🏠 Tableau de bord</h1><div class="sous">Chaîne Yooz → Sage (488600) → lecture IA → import analytique</div>${barrePer()}${bloc}`;return;}
-  const R=rapprocher();
-  const cands=candidatsImport();
-  const prets=cands.filter(c=>!c.ko.length&&!c.exclu), bloques=cands.filter(c=>c.ko.length&&!c.exclu);
-  const okE=R.ok.reduce((s,x)=>s+(refSage(x.g)||0),0);
+  const ch=chargement('🏠 Tableau de bord');if(ch){$.innerHTML=ch;return;}
+  const P=parEtat();
+  const av=[...P.averifier,...P.rejet];
+  const bloquants=P.averifier.filter(x=>x.e.bloquant).length;
+  const vieux=av.filter(x=>ageJours(x.f)>ALERTE_JOURS);
   const carte=(cl,v,l,e,go)=>`<div class="carte ${cl} click" onclick="${go}"><div class="v">${v}</div><div class="l">${l}</div><div class="e">${e}</div></div>`;
   $.innerHTML=`<h1>🏠 Tableau de bord</h1>
-   <div class="sous">Référence : ${libRef()} · export Sage « ${esc(sageMeta.nom||'')} » du ${fdh(sageMeta.modifie)} · ${(lignes||[]).length.toLocaleString('fr-FR')} lignes IA${lignesDate?' (cache '+fd(new Date(lignesDate))+')':''}</div>
-   ${barrePer()}
+   <div class="sous">Factures lues par l'IA → contrôle par la compta → départ automatique dans Sage chaque nuit (journal ${esc(cfg.journalImport)})
+     · ${(lignes||[]).length.toLocaleString('fr-FR')} lignes IA${lignesDate?' (cache '+fd(new Date(lignesDate))+')':''}</div>
    <div class="cartes">
-    ${carte('cr',R.manquantes.length,"Non lues par l'IA",fa(R.manquantes.reduce((s,x)=>s+(refSage(x.g)||0),0))+' € — dans Sage, aucune lecture',`aller('ec')`)}
-    ${carte('co',R.ecarts.length+bloques.length,'À contrôler',R.ecarts.length+' écart(s) de montant + '+bloques.length+' blocage(s) analytique',`aller('ec')`)}
-    ${carte('cb',prets.length,'Prêtes à importer',fa(prets.reduce((s,c)=>s+c.somme,0))+' € HT',`aller('im')`)}
-    ${carte('cv',R.ok.length,'Rapprochées justes',fa(okE)+' € au centime',`aller('fi')`)}
+    ${carte('co',av.length,'À vérifier',bloquants+' à corriger · '+(P.averifier.length-bloquants)+' à valider'+(P.rejet.length?' · '+P.rejet.length+' rejet(s) Sage':''),`aller('av')`)}
+    ${carte('cv',P.prete.length,'Partira cette nuit',fa(totalTTC(P.prete))+' € TTC',`aller('pn')`)}
+    ${carte('cb',P.envoyee.length,'Envoyées à Sage','en attente du retour de l\'intégrateur',`ssTab='envoyee';aller('ss')`)}
+    ${carte(P.rejet.length?'cr':'cv',P.integree.length,'Intégrées dans Sage',P.rejet.length?P.rejet.length+' rejet(s) à traiter':'aucun rejet',`ssTab='${P.rejet.length?'rejet':'integree'}';aller('ss')`)}
    </div>
-   <div class="info">💶 <b>Le principe :</b> chaque montant lu par l'IA est affiché en face de son montant Sage.
-     Une facture part à l'import quand les deux coïncident au centime — et le fichier généré boucle
-     exactement sur le total ${libRef()} analysé.</div>
-   ${R.ambigues.length?`<div class="alerte">❓ ${R.ambigues.length} pièce(s) Sage ambiguë(s) — plusieurs factures candidates, à départager (voir <b>Doublons</b>).</div>`:''}
-   <div style="display:flex;gap:8px;flex-wrap:wrap">
-     <button class="b principal" onclick="aller('im')">📤 Préparer un import</button>
-     <button class="b" onclick="aller('ec')">🔍 Voir les écarts</button>
+   ${vieux.length?`<div class="alerte">⏰ <b>${vieux.length} facture(s) attendent depuis plus de ${ALERTE_JOURS} jours</b> dans « À vérifier ». <a href="#" onclick="avFiltre='vieux';aller('av');return false">Les voir</a></div>`:''}
+   <div class="info">💡 <b>Le principe :</b> une facture qui passe tous les contrôles part <b>automatiquement</b> dans Sage la nuit suivante, sans action de votre part.
+     Seules les factures <b>douteuses</b> (marquées « à revoir » par l'IA) attendent votre <b>validation</b>, et celles qui ont une <b>anomalie</b>
+     (code tiers manquant, compte ou agence absent, total incohérent…) attendent votre <b>correction</b>. Vous pouvez à tout moment <b>bloquer</b> une facture.</div>
+   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
+     <button class="b principal" onclick="aller('av')">⚠️ Traiter les factures à vérifier</button>
+     <button class="b" onclick="aller('pn')">🌙 Voir ce qui partira cette nuit</button>
      <button class="b" onclick="boot(true)">↻ Tout recharger</button>
-   </div>`;}
-
-/* ── 🔍 Écarts ── */
-let ecTab='m';
-function vEC(){
-  const $=document.getElementById('vue');const bloc=sourcesPretes();
-  if(bloc){$.innerHTML=`<h1>🔍 Écarts</h1>${barrePer()}${bloc}`;return;}
-  const R=rapprocher();
-  const le=R.ecarts.slice().sort((a,b)=>Math.abs(b.ecart)-Math.abs(a.ecart));
-  const lm=R.manquantes;
-  const anas=[...R.ok,...R.ecarts].map(x=>({x,d:anaDiff(x.f,lignesDe(x.f.CleUnique),x.g)})).filter(y=>y.d&&!y.d.ok);
-  const carte=(tab,cl,n,l,e)=>`<div class="carte ${cl} click" ${ecTab===tab?'style="outline:2.5px solid var(--vert)"':''} onclick="ecTab='${tab}';rendre()">
-    <div class="v">${n}</div><div class="l">${l}</div><div class="e">${e}</div></div>`;
-  $.innerHTML=`<h1>🔍 Écarts</h1>
-   <div class="sous">Montants IA vs ${libRef()}${modeApp==='test'?' — les écarts de TVA sont attendus en mode test':''} · cliquez une carte pour afficher la liste correspondante</div>
-   ${barrePer()}
-   <div class="cartes">
-    ${carte('m','co',le.length,'Écarts de montant',fa(le.reduce((s2,x)=>s2+Math.abs(x.ecart),0))+' € cumulés')}
-    ${carte('nl','cr',lm.length,"Non lues par l'IA",'présentes dans Sage seulement')}
-    ${carte('ana','cb',anas.length,'Imputation ≠ Sage','montants justes, sections différentes')}
-    <div class="carte cv"><div class="v">${R.ok.length}</div><div class="l">Justes au centime</div><div class="e">aucune action</div></div>
    </div>
-   ${ecTab==='m'?tabMontants(le):ecTab==='nl'?tabNonLues(lm):tabAnas(anas)}`;}
-function tabMontants(le){
-  return `<h1 style="font-size:14px;margin-bottom:6px">Écarts de montant (${le.length})</h1>
-   <div class="twrap"><table><thead><tr>
-     <th>N° pièce</th><th>Fournisseur</th><th>Tiers Sage (CT_Num)</th><th class="dr">Montant IA</th><th class="dr">Montant Sage</th><th class="dr">Écart</th><th></th></tr></thead><tbody>
-    ${le.map((x,i)=>`<tr>
-      <td class="mono">${esc(x.g.r)}</td><td>${esc(x.f.Fournisseur||'—')}</td>
-      <td style="font-size:11px"><span class="mono">${esc(x.g.aux||'—')}</span><br><span style="color:var(--g400)">${esc(x.g.tiers||'')}</span></td>
-      <td class="dr"><span class="duo"><span class="ia">${fa(x.mI)}</span><span class="sep">|</span></span></td>
-      <td class="dr"><span class="sg">${fa(x.mS)}</span></td>
-      <td class="dr ecart-ko">${fa(x.ecart)} €</td>
-      <td style="white-space:nowrap">
-        <button class="b" onclick="ouvrirFiche('${esc(x.f.CleUnique)}')">Ouvrir</button>
-        <button class="b" title="Analyse IA de l'écart" onclick="analyserEcartIdx(${i})">🔎 Analyser</button>
-        <button class="b" title="Retraiter le fournisseur" onclick='retraiterFournisseur(${JSON.stringify(x.f.Fournisseur||'')})'>🔄</button>
-      </td></tr>`).join('')||'<tr><td colspan="7" style="text-align:center;color:var(--g400);padding:18px">Aucun écart de montant 🎉</td></tr>'}
+   ${P.bloquee.length||P.ancien.length?`<div style="margin-top:14px;font-size:11.5px;color:var(--g400)">Hors circuit : ${P.bloquee.length} bloquée(s) · ${P.ancien.length} saisie(s) par l'ancien circuit YOOZ.</div>`:''}`;}
+
+/* ── ⚠️ À vérifier ── */
+let avFiltre='tout',avQ='';
+function vAV(){
+  const $=document.getElementById('vue');
+  const ch=chargement('⚠️ À vérifier');if(ch){$.innerHTML=ch;return;}
+  const P=parEtat();
+  const tous=[...P.averifier,...P.rejet];
+  const q=avQ.toLowerCase().trim();
+  const filtres={tout:x=>true,corriger:x=>x.e.bloquant,valider:x=>x.e.code==='averifier'&&!x.e.bloquant,
+    rejet:x=>x.e.code==='rejet',tiers:x=>x.e.c&&x.e.c.ko.some(k=>/code tiers/.test(k)),vieux:x=>ageJours(x.f)>ALERTE_JOURS};
+  const nb=k=>tous.filter(filtres[k]).length;
+  const vis=tous.filter(filtres[avFiltre]||filtres.tout)
+    .filter(x=>!q||String(x.f.Fournisseur||'').toLowerCase().includes(q)||String(x.f.NumeroFacture||'').toLowerCase().includes(q))
+    .sort((a,b)=>ageJours(b.f)-ageJours(a.f));
+  const fb=(k,l)=>`<button class="b ${avFiltre===k?'on':''}" onclick="avFiltre='${k}';rendre()">${l} (${nb(k)})</button>`;
+  $.innerHTML=`<h1>⚠️ À vérifier</h1>
+   <div class="sous">Ces factures ne partiront pas dans Sage tant qu'elles ne sont pas corrigées (🔴) ou validées (🟠). Les plus anciennes en premier.</div>
+   <div class="barre">${fb('tout','Toutes')}${fb('corriger','🔴 À corriger')}${fb('valider','🟠 À valider')}${fb('rejet','❌ Rejets Sage')}${fb('tiers','Sans code tiers')}${fb('vieux','⏰ > '+ALERTE_JOURS+' j')}
+     <input type="text" placeholder="🔎 fournisseur ou n°…" value="${esc(avQ)}" style="margin-left:auto;width:220px"
+       oninput="avQ=this.value;clearTimeout(window._aq);window._aq=setTimeout(rendre,250)"></div>
+   <div class="twrap"><table><thead><tr><th>N° facture</th><th>Fournisseur</th><th>Date</th><th class="dr">TTC</th><th class="dr">Attente</th><th>Pourquoi</th><th></th></tr></thead><tbody>
+   ${vis.slice(0,400).map(x=>{const c=x.e.c||{ko:[],doutes:[]};return `<tr style="${x.e.bloquant||x.e.code==='rejet'?'background:#fffafa':''}">
+     <td class="mono" style="font-weight:600">${esc(x.f.NumeroFacture||'—')} ${tagDoc(x.f)}</td>
+     <td>${esc(x.f.Fournisseur||'—')}</td><td>${fd(x.f.DateFacture)}</td>
+     <td class="dr">${fa(Math.abs(pa(x.f.TotalTTC)))} €</td><td class="dr">${ageHtml(x.f)}</td>
+     <td style="font-size:11px">${x.e.code==='rejet'?`<div style="color:var(--rouge)">❌ Rejet Sage : ${esc(x.f.MessageSage||'motif non renseigné')}</div>`:''}
+       ${c.ko.map(k=>`<div style="color:var(--rouge)">• ${esc(k)}</div>`).join('')}
+       ${c.doutes.map(d=>`<div style="color:var(--orange)">• ${esc(d)}</div>`).join('')}</td>
+     <td style="white-space:nowrap"><button class="b" onclick="ouvrirFiche('${esc(x.f.CleUnique)}')">Ouvrir</button> ${boutonsEtat(x.f,x.e,true)}</td></tr>`;}).join('')
+    ||'<tr><td colspan="7" style="text-align:center;color:var(--g400);padding:20px">Rien à vérifier 🎉</td></tr>'}
+   </tbody></table>${vis.length>400?'<div style="padding:8px;font-size:11px;color:var(--g400)">Affichage limité à 400 — utilisez les filtres.</div>':''}</div>
+   ${P.bloquee.length?`<h1 style="font-size:14px;margin:18px 0 6px">⛔ Bloquées (${P.bloquee.length})</h1>
+   <div class="twrap"><table><thead><tr><th>N° facture</th><th>Fournisseur</th><th>Date</th><th class="dr">TTC</th><th>Motif</th><th></th></tr></thead><tbody>
+   ${P.bloquee.map(x=>`<tr><td class="mono">${esc(x.f.NumeroFacture||'—')}</td><td>${esc(x.f.Fournisseur||'—')}</td><td>${fd(x.f.DateFacture)}</td>
+     <td class="dr">${fa(Math.abs(pa(x.f.TotalTTC)))} €</td><td style="font-size:11.5px;color:var(--g500)">${esc(x.f.MotifBlocage||'—')}</td>
+     <td style="white-space:nowrap"><button class="b" onclick="ouvrirFiche('${esc(x.f.CleUnique)}')">Ouvrir</button> ${boutonsEtat(x.f,x.e)}</td></tr>`).join('')}
+   </tbody></table></div>`:''}`;}
+
+/* ── 🌙 Partira cette nuit ── */
+let pnQ='';
+function vPN(){
+  const $=document.getElementById('vue');
+  const ch=chargement('🌙 Partira cette nuit');if(ch){$.innerHTML=ch;return;}
+  const P=parEtat();
+  const q=pnQ.toLowerCase().trim();
+  const vis=P.prete.filter(x=>!q||String(x.f.Fournisseur||'').toLowerCase().includes(q)||String(x.f.NumeroFacture||'').toLowerCase().includes(q))
+    .sort((a,b)=>String(a.f.Fournisseur||'').localeCompare(String(b.f.Fournisseur||'')));
+  const fours=new Set(P.prete.map(x=>x.f.Fournisseur||'—')).size;
+  $.innerHTML=`<h1>🌙 Partira cette nuit</h1>
+   <div class="sous">Factures contrôlées, sans anomalie : elles seront écrites dans Sage (journal ${esc(cfg.journalImport)}, mode de règlement « En Attente ») lors du traitement de la nuit. Bloquez celles que vous voulez retenir.</div>
+   <div class="cartes">
+     <div class="carte cv"><div class="v">${P.prete.length}</div><div class="l">Factures</div><div class="e">${fours} fournisseur(s)</div></div>
+     <div class="carte"><div class="v">${fa(totalTTC(P.prete))} €</div><div class="l">Total TTC</div><div class="e">HT ${fa(r2(P.prete.reduce((s,x)=>s+Math.abs(pa(x.f.TotalHT)),0)))} €</div></div>
+     <div class="carte cb"><div class="v">${P.prete.filter(x=>String(x.f.Statut||'')===ST.VALIDEE).length}</div><div class="l">Validées à la main</div><div class="e">le reste part sans intervention</div></div>
+   </div>
+   <div class="barre"><input type="text" placeholder="🔎 fournisseur ou n°…" value="${esc(pnQ)}" style="width:260px"
+       oninput="pnQ=this.value;clearTimeout(window._pq);window._pq=setTimeout(rendre,250)">
+     <span style="font-size:11.5px;color:var(--g400)">${vis.length} facture(s)</span></div>
+   <div class="twrap"><table><thead><tr><th>N° facture</th><th>Fournisseur</th><th>Code tiers</th><th>Date</th><th>Échéance</th>
+     <th class="dr">HT</th><th class="dr">TVA</th><th class="dr">TTC</th><th>Comptes · sections</th><th></th></tr></thead><tbody>
+   ${vis.slice(0,500).map(x=>{const lg=lignesDe(x.f.CleUnique);const E=ecritureSage(x.f,lg);
+     return `<tr><td class="mono" style="font-weight:600">${esc(x.f.NumeroFacture||'—')} ${tagDoc(x.f)}
+         ${String(x.f.Statut||'')===ST.VALIDEE?`<span class="tag b" title="par ${esc(x.f.ValideParN1||'')}">validée</span>`:''}</td>
+       <td>${esc(x.f.Fournisseur||'—')}</td><td class="mono">${esc(E.tiers)}</td>
+       <td>${fd(x.f.DateFacture)}</td><td>${fd(x.f.DateEcheance)}</td>
+       <td class="dr">${fa(Math.abs(pa(x.f.TotalHT)))}</td><td class="dr">${fa(E.tva)}</td><td class="dr" style="font-weight:600">${fa(E.ttc)}</td>
+       <td style="font-size:11px">${E.charges.map(c=>`<span class="mono">${esc(c.cpt)}</span> <span style="color:var(--g400)">${c.secs.map(s=>esc(s.sec)).join(', ')}</span>`).join('<br>')}</td>
+       <td style="white-space:nowrap"><button class="b" onclick="ouvrirFiche('${esc(x.f.CleUnique)}')">Ouvrir</button> ${boutonsEtat(x.f,x.e,true)}</td></tr>`;}).join('')
+    ||'<tr><td colspan="10" style="text-align:center;color:var(--g400);padding:20px">Aucune facture prête pour cette nuit</td></tr>'}
    </tbody></table></div>`;}
-function tabNonLues(lm){
-  return `<h1 style="font-size:14px;margin-bottom:6px">Dans Sage mais jamais lues par l'IA (${lm.length}) <span style="font-size:11px;font-weight:400;color:var(--g400)">📬 retrouve l'email d'origine dans la boîte compta et l'envoie au worker</span></h1>
-   <div class="twrap"><table><thead><tr><th>N° pièce</th><th>Tiers (CT_Num)</th><th>Intitulé tiers</th><th>Date</th><th class="dr">${libRef()}</th><th>Comptes Sage</th><th></th></tr></thead><tbody>
-    ${lm.slice(0,200).map((x,i)=>`<tr><td class="mono">${esc(x.g.r)}</td><td class="mono">${esc(x.g.aux||'—')}</td><td>${esc(x.g.tiers||'—')}</td>
-      <td>${fd(x.g.d)}</td><td class="dr">${fa(refSage(x.g))} €</td>
-      <td style="font-size:11px;color:var(--g400)">${esc((x.g.comptes||[]).slice(0,3).join(', '))}</td>
-      <td>${String(x.g.r).trim().length>=6?`<button class="b" id="mb-${i}" onclick="chercherUne(${i})">📬 Email</button>`
-          :'<span style="font-size:10px;color:var(--g400)" title="Trop de faux positifs : recherche refusée">réf. trop courte</span>'}</td></tr>`).join('')
-     ||'<tr><td colspan="7" style="text-align:center;color:var(--g400);padding:18px">Tout est lu ✅</td></tr>'}
+
+/* ── 🔁 Suivi Sage (retour de l'intégrateur) ── */
+let ssTab='rejet';
+function vSS(){
+  const $=document.getElementById('vue');
+  const ch=chargement('🔁 Suivi Sage');if(ch){$.innerHTML=ch;return;}
+  const P=parEtat();
+  const onglet=(k,l,n)=>`<button class="b ${ssTab===k?'on':''}" onclick="ssTab='${k}';rendre()">${l} (${n})</button>`;
+  const L=(P[ssTab]||[]).filter(x=>ssTab!=='integree'||dansPer(x.f.DateFacture))
+    .sort((a,b)=>String(b.f.Modified||'').localeCompare(String(a.f.Modified||'')));
+  $.innerHTML=`<h1>🔁 Suivi Sage</h1>
+   <div class="sous">Retour du traitement de nuit : n° de pièce Sage pour les factures intégrées, motif pour les rejets. Un rejet se corrige dans la fiche, puis « 🔁 Renvoyer cette nuit ».</div>
+   <div class="barre">${onglet('rejet','❌ Rejets',P.rejet.length)}${onglet('envoyee','📤 Envoyées, en attente',P.envoyee.length)}${onglet('integree','✅ Intégrées',P.integree.length)}</div>
+   ${ssTab==='integree'?barrePer():''}
+   <div class="twrap"><table><thead><tr><th>N° facture</th><th>Fournisseur</th><th>Date</th><th class="dr">TTC</th><th>Pièce Sage</th><th>Message</th><th>Mis à jour</th><th></th></tr></thead><tbody>
+   ${L.slice(0,400).map(x=>`<tr><td class="mono" style="font-weight:600">${esc(x.f.NumeroFacture||'—')} ${tagDoc(x.f)}</td>
+     <td>${esc(x.f.Fournisseur||'—')}</td><td>${fd(x.f.DateFacture)}</td><td class="dr">${fa(Math.abs(pa(x.f.TotalTTC)))} €</td>
+     <td class="mono">${esc(x.f.PieceSage||'—')}</td>
+     <td style="font-size:11.5px;color:${ssTab==='rejet'?'var(--rouge)':'var(--g500)'}">${esc(x.f.MessageSage||'')}</td>
+     <td>${fdh(x.f.DateIntegrationSage||x.f.Modified)}</td>
+     <td style="white-space:nowrap"><button class="b" onclick="ouvrirFiche('${esc(x.f.CleUnique)}')">Ouvrir</button> ${boutonsEtat(x.f,x.e)}</td></tr>`).join('')
+    ||`<tr><td colspan="8" style="text-align:center;color:var(--g400);padding:20px">${ssTab==='rejet'?'Aucun rejet 🎉':'Aucune facture'}</td></tr>`}
    </tbody></table></div>`;}
-function tabAnas(anas){
-  return `<h1 style="font-size:14px;margin-bottom:6px">Imputation analytique différente de Sage (${anas.length})</h1>
-   <div class="sous">Montants cohérents mais sections différentes — alerte seulement. Correction rapide : fiche → ↧ Appliquer à toutes les lignes, ou override fournisseur.</div>
-   <div class="twrap"><table><thead><tr><th>N° pièce</th><th>Fournisseur</th><th>Sections IA</th><th>Sections Sage</th><th></th></tr></thead><tbody>
-   ${anas.slice(0,150).map(y=>`<tr><td class="mono">${esc(y.x.g.r)}</td><td>${esc(y.x.f.Fournisseur||'—')}</td>
-     <td>${y.d.ia.map(sc=>`<span class="tag ${y.d.iaHors.includes(sc)?'o':'g'}" style="margin-right:3px">${esc(sc)}</span>`).join('')}</td>
-     <td>${y.d.sage.map(sc=>`<span class="tag g" style="margin-right:3px">${esc(sc)}</span>`).join('')}</td>
-     <td><button class="b" onclick="ouvrirFiche('${esc(y.x.f.CleUnique)}')">Ouvrir</button></td></tr>`).join('')
-    ||'<tr><td colspan="5" style="text-align:center;color:var(--g400);padding:18px">Aucune divergence d\'imputation 🎉</td></tr>'}
-   </tbody></table></div>`;}
-/* ── 📬 Recherche de l'email d'origine (pièces non lues) ── */
-async function chercherUne(i){
-  const x=rapprocher().manquantes[i];if(!x)return;
-  const ref=String(x.g.r||'').trim();
-  const b=document.getElementById('mb-'+i);
-  if(b){b.disabled=true;b.textContent='⏳ Recherche…';}
-  try{const r=await fetch(cfg.whChercher,{method:'POST',headers:enTetesN8n(),
-      body:JSON.stringify({pieces:[{ref,tiers:x.g.tiers||'',aux:x.g.aux||'',date:x.g.d||'',montant:refSage(x.g)}],utilisateur:moi()})});
-    if(!r.ok)throw new Error('HTTP '+r.status);
-    let d=await r.json();if(Array.isArray(d))d=d[0]||{};
-    const cands=d.candidats||[];
-    if(b){b.disabled=false;b.textContent='📬 Email';}
-    if(!cands.length){toast('📭 '+ref+' : aucun email avec PJ dans la boîte depuis le début du mois comptable');return;}
-    window._mbCands=cands;window._mbCtx={i,ref};
-    openMo(`<h3>📬 ${cands.length} email(s) candidat(s) — pièce ${esc(ref)}</h3>
-     <div class="sous">${esc(x.g.tiers||x.g.aux||'')} · ${fa(refSage(x.g))} € · vérifiez expéditeur et pièces jointes avant d'envoyer au worker</div>
-     ${cands.map((c,k2)=>`<div style="border:1.5px solid ${c.refVisible?'var(--vert)':'var(--g200)'};border-radius:9px;padding:10px 12px;margin-bottom:8px;background:${c.refVisible?'var(--vert-l)':'#fff'}">
-       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-         <b style="font-size:13px">${esc(c.sujet||'(sans objet)')}</b>
-         ${c.refVisible?'<span class="tag v">réf. dans le sujet/corps</span>':'<span class="tag o">réf. trouvée ailleurs (nom de PJ ?)</span>'}
-       </div>
-       <div style="font-size:12px;color:var(--g500);margin:3px 0">${esc(c.de||'')} &lt;${esc(c.adresse||'')}&gt; · reçu le ${fd(c.recu)}</div>
-       <div style="margin:5px 0">${(c.pjs||[]).map(p=>`<span class="tag ${/\.pdf$/i.test(p.nom)?'b':'g'}" style="margin:0 4px 4px 0;display:inline-block">📎 ${esc(p.nom)} · ${p.ko} Ko</span>`).join('')||'<span class="tag g">PJ non listées</span>'}</div>
-       <div style="text-align:right"><button class="b principal" onclick="envoyerCandidat(${k2})">📤 C'est celui-là — envoyer au worker</button></div>
-     </div>`).join('')}
-     <div style="text-align:right;margin-top:8px"><button class="b" onclick="closeMo()">Aucun ne correspond</button></div>`,true);}
-  catch(e){toast('⛔ '+e.message+' — le workflow MAILBOX-ABSENTES est-il actif ? Clé saisie dans ⚙️ ?');
-    if(b){b.disabled=false;b.textContent='📬 Email';}}}
-async function envoyerCandidat(k2){
-  const c=(window._mbCands||[])[k2];const ctx=window._mbCtx||{};if(!c)return;
-  closeMo();
-  try{const r=await fetch(cfg.whTraiter,{method:'POST',headers:enTetesN8n(),
-      body:JSON.stringify({emailMessageId:c.id,ref:ctx.ref,utilisateur:moi()})});
-    if(!r.ok)throw new Error('HTTP '+r.status);
-    journaliser('PIECE|'+ctx.ref,'',[{cible:'Boîte compta',champ:'Email envoyé au worker',avant:'',
-      apres:(c.sujet||'').slice(0,120)}],'Email confirmé manuellement — pièce non lue');
-    toast('📤 Email transféré vers la boîte de lecture — l\'orchestrateur le prend en charge d\'ici 5 min, je surveille…',7000);
-    suivreUne(ctx.i,ctx.ref);}
-  catch(e){toast('⛔ '+e.message);}}
-async function suivreUne(i,ref){
-  const refN=numNorm(ref);const t0=Date.now();
-  while(Date.now()-t0<15*60000){
-    await new Promise(r=>setTimeout(r,30000));
-    try{await chargerFactures();}catch(e){continue;}
-    if(rows.some(f=>numNorm(f.NumeroFacture)===refN)){
-      toast('✅ '+ref+' — email retrouvé, facture lue par l\'IA');
-      rafraichirLignesFond();_rap=null;rendre();return;}
-    const b=document.getElementById('mb-'+i);
-    if(b)b.textContent='⏳ '+Math.max(1,Math.round((Date.now()-t0)/60000))+' min…';}
-  toast('📬 '+ref+' : rien après 15 min — email introuvable dans la boîte (ou lecture IA en échec, voir logs n8n).',9000);
-  const b=document.getElementById('mb-'+i);
-  if(b){b.disabled=false;b.textContent='📬 Réessayer';}}
-function analyserEcartIdx(i){const R=rapprocher();
-  const x=R.ecarts.slice().sort((a,b)=>Math.abs(b.ecart)-Math.abs(a.ecart))[i];
-  if(x)demanderAnalyse(x.f.CleUnique,{g:x.g,ecart:x.ecart});}
 function retraiterFournisseur(four){
   window._rfFour=four;
   openMo(`<h3>🔄 Relire les factures de « ${esc(four)} »</h3>
@@ -1002,7 +900,7 @@ function rfCles(){
   return rows.filter(f=>{const d=String(f.DateFacture||'').slice(0,10);
     return String(f.Fournisseur||'').toLowerCase().includes(four)
       &&String(f.LienFacture||'').startsWith('http')
-      &&!etatExport(f)
+      &&!etatDe(f).verrou
       &&(!du||d>=du)&&(!au||d<=au);}).map(f=>f.CleUnique);}
 function rfMaj(){
   const n=rfCles().length;
@@ -1018,233 +916,41 @@ async function rfEnvoyer(){
   closeMo();
   const ok=await retraiter(cles,m,window._rfFour);
   if(ok)toast('🔄 '+cles.length+' facture(s) en file de relecture — comptez ~30 s par facture, puis « ↻ Tout recharger »',8000);}
-/* ── 📤 Import Sage ── */
-let impFourn=new Set(),impSel=new Set(),impVoirExclues=false;
-function candidatsImport(){
-  const R=rapprocher();
-  return [...R.ok,...R.ecarts].map(x=>{
-    const lg=lignesDe(x.f.CleUnique);
-    const c=controles(x.f,lg,x.g);
-    if(x.ecart)c.ko.unshift(`écart ${libRef()} de ${fa(x.ecart)} €`);
-    return{f:x.f,g:x.g,lg,ko:c.ko,warn:c.warn||[],somme:c.somme,exclu:!!exclusions[x.f.CleUnique],
-           deja:/Export/i.test(String(x.f.Statut||''))};
-  }).filter(c=>!c.deja);}
-function vIM(){
-  const $=document.getElementById('vue');const bloc=sourcesPretes();
-  if(bloc){$.innerHTML=`<h1>📤 Import Sage</h1>${barrePer()}${bloc}`;return;}
-  const tous=candidatsImport();
-  const exclues=tous.filter(c=>c.exclu);
-  const vis=tous.filter(c=>!c.exclu&&(!impFourn.size||impFourn.has(c.f.Fournisseur||'—')));
-  const sel=vis.filter(c=>impSel.has(c.f.CleUnique));
-  const t=totaux(sel);
-  const refT=r2(sel.reduce((s,c)=>s+(refSage(c.g)||0),0));
-  const refOk=modeApp==='cible'?Math.abs(t.deb-refT)<0.005:true;
-  const eqOk=Math.abs(t.deb-t.cre)<0.005;
-  const fours=[...new Set(tous.filter(c=>!c.exclu).map(c=>c.f.Fournisseur||'—'))].sort();
-  $.innerHTML=`<h1>📤 Import Sage</h1>
-   <div class="sous">${modeApp==='cible'?'🎯 Mode CIBLE — le fichier solde le compte 488600 (HT)':'🧪 Mode TEST — fichier de simulation, à charger dans la base de TEST Sage uniquement'} · déploiement fournisseur par fournisseur</div>
-   ${barrePer()}
-   <div class="barre"><span class="lab">Fournisseurs du lot</span>
-     <select onchange="if(this.value){impFourn.add(this.value);impSel=new Set();rendre();}">
-       <option value="">— ajouter —</option>
-       ${fours.filter(f=>!impFourn.has(f)).map(f=>`<option>${esc(f)}</option>`).join('')}</select>
-     ${[...impFourn].map(f=>`<button class="b" style="font-size:11px" onclick='impFourn.delete(${JSON.stringify(f)});impSel=new Set();rendre()'>${esc(f)} ✕</button>`).join('')}
-     ${impFourn.size?`<button class="b" onclick="impFourn=new Set();impSel=new Set();rendre()">Tous</button>`
-                    :'<span style="font-size:11.5px;color:var(--g400)">aucun filtre = tous les fournisseurs</span>'}
-     <button class="b" style="margin-left:auto" onclick="impVoirExclues=!impVoirExclues;rendre()">${impVoirExclues?'← Retour au lot':'🚫 Exclues ('+exclues.length+')'}</button>
-   </div>
-   <div class="cartes">
-     <div class="carte cb"><div class="v">${sel.length}</div><div class="l">Factures au lot</div><div class="e">${t.nl} ligne(s) d'écriture</div></div>
-     <div class="carte"><div class="v">${fa(t.deb)} €</div><div class="l">Total import (débits)</div><div class="e">= crédits ${fa(t.cre)} € ${eqOk?'✅':'⛔'}</div></div>
-     <div class="carte"><div class="v">${fa(refT)} €</div><div class="l">Total ${libRef()} analysé</div><div class="e">référence Sage</div></div>
-     <div class="carte ${(refOk&&eqOk)?'cv':'cr'}"><div class="v">${fa(r2(t.deb-refT))} €</div><div class="l">Écart import vs Sage</div><div class="e">${(refOk&&eqOk)?'bouclage exact':'à corriger avant génération'}</div></div>
-   </div>
-   <div class="barre">
-     <button class="b" onclick="impSel=new Set(candidatsImport().filter(c=>!c.exclu&&!c.ko.length&&(!impFourn.size||impFourn.has(c.f.Fournisseur||'—'))).map(c=>c.f.CleUnique));rendre()">✓ Tout ce qui est prêt</button>
-     <button class="b" onclick="impSel=new Set();rendre()">Aucune</button>
-     <span style="margin-left:auto;display:flex;gap:7px">
-       <button class="b" ${sel.length?'':'disabled'} onclick="previsualiser()">👁 Prévisualiser l'écriture</button>
-       <button class="b principal" ${sel.length&&eqOk?'':'disabled'} onclick="genererFichier()">📤 Générer le fichier (${sel.length})</button>
-     </span>
-   </div>
-   ${impVoirExclues?tableExclues(exclues):tableImport(vis)}
-   ${panneauLots()}
-   ${lots.length?`<div style="margin-top:14px;font-size:11px;color:var(--g400)">Derniers lots générés : ${lots.slice(0,3).map(l=>l.id+' ('+l.n+' fact., '+fa(l.deb)+' €, '+l.mode+')').join(' · ')}</div>`:''}`;}
-function panneauLots(){
-  const exp=rows.map(f=>({f,e:etatExport(f)})).filter(x=>x.e);
-  if(!exp.length)return '';
-  const parLot={};exp.forEach(x=>(parLot[x.e.lot]=parLot[x.e.lot]||[]).push(x));
-  const lotsTri=Object.keys(parLot).sort().reverse();
-  const etat=x=>x.e.solde
-    ?(x.e.conforme?'<span class="tag v">✅ confirmé dans Sage</span>':'<span class="tag o">⚠️ intégré, montant différent</span>')
-    :(x.e.retard?'<span class="tag r">🔴 non intégré depuis '+Math.floor(x.e.heures/24)+' j</span>':'<span class="tag b">⏳ en attente d\'intégration</span>');
-  return `<h1 style="font-size:14px;margin:18px 0 4px">📦 Lots générés (${exp.length} facture(s))</h1>
-   <div class="sous">Verrou partagé : ces factures sont sorties du flux. « Confirmé » = compte 488600 soldé dans l'export Sage du matin.</div>
-   ${lotsTri.map(lot=>{const L=parLot[lot];
-     const conf=L.filter(x=>x.e.solde).length;
-     return `<div style="border:1px solid var(--g200);border-radius:9px;margin-bottom:8px;overflow:hidden">
-      <div style="background:var(--g50);padding:7px 12px;font-size:12px;display:flex;gap:10px;align-items:center">
-        <b>${esc(lot)}</b>${L[0].e.quand?' · généré le '+fdh(L[0].e.quand):''} · ${L.length} facture(s)
-        <span class="tag ${conf===L.length?'v':'b'}">${conf}/${L.length} confirmée(s)</span></div>
-      <table style="font-size:12px"><tbody>
-      ${L.map(x=>`<tr><td class="mono" style="width:170px">${esc(x.f.NumeroFacture||'—')}</td>
-        <td>${esc(x.f.Fournisseur||'—')}</td>
-        <td class="dr" style="width:110px">${fa(pa(x.f.TotalHT))} €</td>
-        <td style="width:230px">${etat(x)}</td>
-        <td style="width:210px;white-space:nowrap"><button class="b" onclick="ouvrirFiche('${esc(x.f.CleUnique)}')">Ouvrir</button>
-          ${x.e.solde?'':`<button class="b danger" onclick="deverrouiller('${esc(x.f.CleUnique)}')">↩️ Regénérer</button>`}</td></tr>`).join('')}
-      </tbody></table></div>`;}).join('')}`;}
-async function deverrouiller(cle){
-  const f=rows.find(r=>r.CleUnique===cle);if(!f)return;
-  const e=etatExport(f);
-  const m=prompt(`Autoriser une NOUVELLE génération de « ${f.NumeroFacture} » ?\nLot d'origine : ${e?e.lot:'?'} — à faire uniquement si le fichier n'a pas été (et ne sera pas) intégré dans Sage.\nMotif (journalisé) :`,'Fichier non intégré — regénération');
-  if(m===null)return;
-  try{await gWrite('PATCH',`/sites/${cfg.site}/lists/${cfg.lFactures}/items/${f._id}/fields`,{Statut:'À traiter'});
-    f.Statut='À traiter';
-    journaliser(cle,f.NumeroFacture,[{cible:'Facture',champ:'Déverrouillage export',avant:e?e.lot:'',apres:'À traiter'}],m);
-    _rap=null;rendre();toast('↩️ Facture remise dans le flux — regénérable');}
-  catch(err){toast('⛔ '+err.message);}}
-function tableImport(vis){
-  return `<div class="twrap"><table><thead><tr><th style="width:30px"></th>
-    <th>N° facture</th><th>Fournisseur</th><th>Tiers</th><th>Date</th>
-    <th class="dr">${modeApp==='cible'?'Σ charges IA (HT)':'TTC lu (IA)'}</th><th class="dr">${libRef()}</th><th class="dr">Écart</th>
-    <th>Contrôles</th><th></th></tr></thead><tbody>
-   ${vis.slice(0,400).map(c=>{const rS=refSage(c.g)||0;
-     const cmp=modeApp==='cible'?c.somme:Math.abs(pa(c.f.TotalTTC));const ec=r2(cmp-rS);
-     return `<tr style="${c.ko.length?'background:#fffbf5':''}">
-      <td><input type="checkbox" ${impSel.has(c.f.CleUnique)?'checked':''} ${c.ko.length?'disabled':''}
-          onchange="if(this.checked)impSel.add('${esc(c.f.CleUnique)}');else impSel.delete('${esc(c.f.CleUnique)}');rendre()"></td>
-      <td class="mono" style="font-weight:600">${esc(c.f.NumeroFacture||'—')} ${tagDoc(c.f)}</td>
-      <td>${esc(c.f.Fournisseur||'—')}</td>
-      <td class="mono" style="font-size:11px" title="${esc(c.g&&c.g.tiers||'')}">${esc(c.g&&c.g.aux||'—')}</td>
-      <td>${fd(c.f.DateFacture)}</td>
-      <td class="dr">${fa(cmp)} €</td><td class="dr">${fa(rS)} €</td>
-      <td class="dr ${Math.abs(ec)<=0.02?'ecart-ok':'ecart-ko'}">${fa(ec)} €</td>
-      <td style="font-size:11px">${c.ko.map(k=>`<div style="color:var(--rouge)">• ${esc(k)}</div>`).join('')
-        +(c.warn||[]).map(w=>`<div style="color:var(--orange)">• ${esc(w)}</div>`).join('')
-        +(!c.ko.length&&!(c.warn||[]).length?'<span class="tag v">✅ prête</span>':'')}</td>
-      <td style="white-space:nowrap"><button class="b" onclick="ouvrirFiche('${esc(c.f.CleUnique)}')">Ouvrir</button>
-        <button class="b" title="Exclure de l'import" onclick="exclure('${esc(c.f.CleUnique)}')">🚫</button></td>
-     </tr>`;}).join('')||'<tr><td colspan="10" style="text-align:center;color:var(--g400);padding:20px">Aucune facture éligible sur ce périmètre</td></tr>'}
-  </tbody></table></div>`;}
-function tableExclues(ex){
-  return `<div class="twrap"><table><thead><tr><th>N° facture</th><th>Fournisseur</th><th>Motif</th><th>Par</th><th>Date</th><th></th></tr></thead><tbody>
-   ${ex.map(c=>{const e=exclusions[c.f.CleUnique]||{};return `<tr>
-     <td class="mono">${esc(c.f.NumeroFacture)}</td><td>${esc(c.f.Fournisseur)}</td>
-     <td style="color:var(--g500)">${esc(e.motif||'—')}</td><td>${esc(String(e.user||'').split(' ')[0])}</td>
-     <td>${e.date?fd(e.date):'—'}</td>
-     <td><button class="b" onclick="reintegrer('${esc(c.f.CleUnique)}')">↩️ Réintégrer</button></td></tr>`;}).join('')
-    ||'<tr><td colspan="6" style="text-align:center;color:var(--g400);padding:20px">Aucune exclusion</td></tr>'}
-  </tbody></table></div>`;}
-function octetsANSI(t){
-  const map={'\u20AC':128,'\u2019':146,'\u2018':145,'\u201C':147,'\u201D':148,'\u2013':150,'\u2014':151,'\u2026':133,'\u0153':156,'\u0152':140};
-  const u=new Uint8Array(t.length);let j=0;
-  for(const ch of t){const c=ch.codePointAt(0);u[j++]=c<256?c:(map[ch]||63);}
-  return u.slice(0,j);}
-function selectionCourante(){
-  return candidatsImport().filter(c=>!c.exclu&&impSel.has(c.f.CleUnique)
-    &&(!impFourn.size||impFourn.has(c.f.Fournisseur||'—')));}
-function previsualiser(){
-  const sel=selectionCourante();if(!sel.length)return;
-  const lg=[];sel.forEach(c=>ecritures(c).forEach(e=>lg.push(e)));
-  openMo(`<h3>👁 Prévisualisation — ${sel.length} facture(s), ${lg.length} ligne(s)</h3>
-   <div class="sous">Exactement ce que contiendra le fichier. Ordre : 488600 au crédit, puis par compte la ligne générale (G) suivie de ses analytiques (A).</div>
-   <div class="twrap" style="max-height:55vh"><table><thead><tr><th>Jnl</th><th>Date</th><th>N° facture</th><th>Compte</th><th>Section</th><th class="dr">Débit</th><th class="dr">Crédit</th><th>T</th></tr></thead><tbody>
-   ${lg.map(e=>`<tr style="${e.cpt===cfg.compte488?'background:var(--bleu-l)':e.typ==='A'?'background:var(--g50)':''}">
-     <td>${esc(e.j)}</td><td>${dateFR(e.d)}</td><td class="mono">${esc(e.n)}</td><td class="mono">${esc(e.cpt)}</td>
-     <td class="mono">${esc(e.sec)}</td>
-     <td class="dr">${e.deb?fa(e.deb):''}</td><td class="dr">${e.cre?fa(e.cre):''}</td><td><b>${e.typ}</b></td></tr>`).join('')}
-   </tbody></table></div>
-   <div style="text-align:right;margin-top:12px"><button class="b" onclick="closeMo()">Fermer</button>
-   <button class="b principal" onclick="closeMo();genererFichier()">📤 Générer</button></div>`,true);}
-function genererFichier(){
-  const sel=selectionCourante();if(!sel.length)return;
-  genererLot(sel,()=>{impSel=new Set();});}
-function genererLot(sel,apres){
-  const t=totaux(sel);const refT=r2(sel.reduce((s,c)=>s+(refSage(c.g)||0),0));
-  if(!confirm(`RÉCAPITULATIF AVANT GÉNÉRATION\n\n${sel.length} facture(s) — mode ${modeApp==='cible'?'CIBLE (488600 HT)':'TEST (401 TTC)'}\n`+
-    `Total import : ${fa(t.deb)} €\nTotal ${libRef()} : ${fa(refT)} €\nÉcart : ${fa(r2(t.deb-refT))} €\n\n`+
-    (Math.abs(t.deb-refT)<0.005?'Bouclage exact au centime. Générer ?':'⚠️ ÉCART NON NUL — vérifiez avant d\'importer. Générer quand même ?')))
-    {toast('Génération annulée');return;}
-  const lg=[];sel.forEach(c=>ecritures(c).forEach(e=>lg.push(
-    [e.j,dateSage(e.d),e.n,e.cpt,e.lib,e.st,e.sec,
-     e.deb?e.deb.toFixed(2).replace('.',','):'',e.cre?e.cre.toFixed(2).replace('.',','):'',e.typ]
-    .map(v=>String(v??'').replace(/[\t\r\n]+/g,' ')).join('\t'))));
-  const id='IMP-'+new Date().toISOString().slice(0,19).replace(/[-:T]/g,'');
-  // Sage plante sur les lignes vides : toute ligne sans contenu est filtrée et le
-  // fichier se termine PILE après la dernière écriture — aucun retour chariot final.
-  const contenu=[COLS.split(';').join('\t'),...lg].filter(l=>String(l).trim().length)
-    .join('\r\n');
-  const b=new Blob([octetsANSI(contenu)],{type:'text/plain'});
-  // Format d'import Sage : « texte (séparateur : tabulation) », encodage ANSI, sans BOM
-  const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=id+(modeApp==='test'?'-TEST':'')+'.txt';a.click();
-  lots.unshift({id,date:new Date().toLocaleString('fr-FR'),user:moi(),n:sel.length,deb:t.deb,mode:modeApp});
-  lots=lots.slice(0,30);lss('tnc2_lots',JSON.stringify(lots));
-  (async()=>{let ko=0;
-    for(const c of sel){try{
-      await gWrite('PATCH',`/sites/${cfg.site}/lists/${cfg.lFactures}/items/${c.f._id}/fields`,{Statut:'Exporté '+id});
-      c.f.Statut='Exporté '+id;}catch(e){ko++;}}
-    _rap=null;rendre();
-    if(ko)toast('⚠️ '+ko+' facture(s) non verrouillée(s) dans SharePoint — risque de double lot',7000);})();
-  journaliser('LOT|'+id,'',sel.map(c=>({cible:'Facture '+(c.f.NumeroFacture||''),champ:'Import Sage',avant:'',apres:id})),
-    'Génération fichier import — mode '+modeApp);
-  toast(`📤 ${id} — ${sel.length} facture(s), ${lg.length} lignes, ${fa(t.deb)} € équilibrés`);
-  if(apres)apres();rendre();}
-/* Génération depuis la fiche : une seule facture */
-function genererFacture(cle){
-  const f=rows.find(r=>r.CleUnique===cle);if(!f)return;
-  const ee=etatExport(f);
-  if(ee){toast('⛔ Déjà exportée ('+ee.lot+') — déverrouillez d\'abord dans Import Sage → Lots générés');return;}
-  const R=sage&&lignes?rapprocher():null;
-  const x=R?(R.ok.find(y=>y.f.CleUnique===cle)||R.ecarts.find(y=>y.f.CleUnique===cle)):null;
-  const g=(x&&x.g)||pieceDe(f);
-  const lg=lignesDe(cle);
-  const c=controles(f,lg,g);
-  if(x&&x.ecart)c.ko.unshift(`écart ${libRef()} de ${fa(x.ecart)} €`);
-  if(!g)c.ko.unshift('facture non rapprochée à une pièce Sage');
-  if(c.ko.length){toast('⛔ Import impossible : '+c.ko.join(' · '),8000);return;}
-  fermerFiche();
-  genererLot([{f,g,lg,ko:[],warn:c.warn||[],somme:c.somme}]);}
-/* ── 📐 Fiabilité ── */
+/* ── 📐 Fiabilité de la lecture IA ── */
 function vFI(){
-  const $=document.getElementById('vue');const bloc=sourcesPretes();
-  if(bloc){$.innerHTML=`<h1>📐 Fiabilité de la lecture IA</h1>${barrePer()}${bloc}`;return;}
-  const R=rapprocher();
-  const nS=R.ok.length+R.ecarts.length+R.manquantes.length;
-  const lues=R.ok.length+R.ecarts.length;
-  const pctL=nS?lues/nS*100:0, pctJ=lues?R.ok.length/lues*100:0;
-  const facLues=[...R.ok,...R.ecarts].map(x=>x.f);
-  let compl=0;facLues.forEach(f=>{const lg=lignesDe(f.CleUnique);
-    if(lg.length&&lg.every(l=>String(l.CompteComptable||'').trim()&&sectionDe(l.EtablissementAffecte)))compl++;});
-  const pctC=facLues.length?compl/facLues.length*100:0;
-  const jauge=(pct,lbl,det)=>{const cl=pct>=95?'var(--vert)':pct>=80?'var(--orange)':'var(--rouge)';
-    return `<div class="carte"><div class="v" style="color:${cl}">${pct.toFixed(1).replace('.',',')} %</div>
+  const $=document.getElementById('vue');
+  const ch=chargement("📐 Fiabilité de la lecture IA");if(ch){$.innerHTML=ch;return;}
+  const fac=rows.filter(f=>dansPer(f.DateFacture)&&!estRachat(f));
+  const E=fac.map(f=>({f,e:etatDe(f),lg:lignesDe(f.CleUnique)})).filter(x=>x.e.code!=='ancien'||!cfg.dateBascule);
+  const n=E.length;
+  const auto=E.filter(x=>!aRevoirIA(x.f)&&String(x.f.Statut||'')!==ST.VALIDEE&&(x.e.code==='prete'||x.e.code==='envoyee'||x.e.code==='integree')).length;
+  const revoir=E.filter(x=>aRevoirIA(x.f)).length;
+  const compl=E.filter(x=>x.lg.length&&x.lg.every(l=>String(l.CompteComptable||'').trim()&&sectionDe(l.EtablissementAffecte))).length;
+  const pct=v=>n?v/n*100:0;
+  const jauge=(p,lbl,det)=>{const cl=p>=95?'var(--vert)':p>=80?'var(--orange)':'var(--rouge)';
+    return `<div class="carte"><div class="v" style="color:${cl}">${p.toFixed(1).replace('.',',')} %</div>
       <div class="l">${lbl}</div><div class="e">${det}</div>
-      <div style="height:6px;background:var(--g100);border-radius:3px;margin-top:8px"><div style="height:6px;width:${Math.min(100,pct)}%;background:${cl};border-radius:3px"></div></div></div>`;};
-  const parF={};[...R.ok,...R.ecarts].forEach(x=>{const k=x.f.Fournisseur||'—';
-    (parF[k]=parF[k]||{n:0,ok:0,e:0,man:0}).n++;if(x.ecart)parF[k].e+=Math.abs(x.ecart);else parF[k].ok++;});
-  R.manquantes.forEach(x=>{const k=x.g.tiers||'—';(parF[k]=parF[k]||{n:0,ok:0,e:0,man:0}).man++;});
-  const lf=Object.entries(parF).map(([k,v])=>({f:k,...v,pct:v.n?v.ok/v.n*100:0}))
-    .sort((a,b)=>(a.pct-b.pct)||(b.n-a.n));
-  const prets=lf.filter(x=>x.n>=3&&x.pct===100&&!x.man).length;
+      <div style="height:6px;background:var(--g100);border-radius:3px;margin-top:8px"><div style="height:6px;width:${Math.min(100,p)}%;background:${cl};border-radius:3px"></div></div></div>`;};
+  const parF={};E.forEach(x=>{const k=x.f.Fournisseur||'—';const v=parF[k]=parF[k]||{n:0,auto:0,revoir:0,ko:0};
+    v.n++;if(aRevoirIA(x.f))v.revoir++;if(x.e.c&&x.e.c.ko.length)v.ko++;
+    if(!aRevoirIA(x.f)&&!(x.e.c&&x.e.c.ko.length))v.auto++;});
+  const lf=Object.entries(parF).map(([k,v])=>({f:k,...v,pct:v.n?v.auto/v.n*100:0})).sort((a,b)=>(a.pct-b.pct)||(b.n-a.n));
   $.innerHTML=`<h1>📐 Fiabilité de la lecture IA</h1>
-   <div class="sous">Le passage en mode cible se fait fournisseur par fournisseur : commencez par ceux qui sont à 100 %.</div>
+   <div class="sous">Part des factures qui partent dans Sage sans intervention. Les fournisseurs les moins fiables sont en haut : leur consigne est à revoir.</div>
    ${barrePer()}
    <div class="cartes">
-     ${jauge(pctL,'Taux de lecture',lues+' lues / '+nS+' pièces Sage')}
-     ${jauge(pctJ,'Justes au centime',R.ok.length+' / '+lues+' factures lues')}
-     ${jauge(pctC,'Analytique complet',compl+' factures avec compte + agence + section')}
-     <div class="carte cv"><div class="v">${prets}</div><div class="l">Fournisseurs prêts pour la cible</div><div class="e">≥ 3 factures, 100 % justes, tout lu</div></div>
+     ${jauge(pct(auto),'Sans intervention',auto+' / '+n+' factures')}
+     ${jauge(pct(compl),'Analytique complet',compl+' avec compte + agence + section sur chaque ligne')}
+     ${jauge(100-pct(revoir),"Non marquées « à revoir »",revoir+' marquée(s) à revoir par l\'IA')}
    </div>
-   <div class="twrap"><table><thead><tr><th>Fournisseur</th><th class="dr">Factures</th><th class="dr">Justes</th><th class="dr">% juste</th><th class="dr">Non lues</th><th class="dr">Écart cumulé</th><th>Verdict</th><th></th></tr></thead><tbody>
-   ${lf.map(x=>{const pret=x.n>=3&&x.pct===100&&!x.man;
-     return `<tr><td>${esc(x.f)}</td><td class="dr">${x.n}</td><td class="dr">${x.ok}</td>
-      <td class="dr" style="font-weight:600;color:${x.pct>=95?'var(--vert)':x.pct>=80?'var(--orange)':'var(--rouge)'}">${x.n?x.pct.toFixed(0)+' %':'—'}</td>
-      <td class="dr">${x.man||''}</td><td class="dr">${x.e?fa(x.e)+' €':''}</td>
-      <td>${pret?'<span class="tag v">🎯 prêt pour la cible</span>':x.n&&x.pct>=80?'<span class="tag o">à surveiller</span>':x.n?'<span class="tag r">consigne à revoir</span>':'<span class="tag g">jamais lu</span>'}</td>
-      <td>${x.n?`<button class="b" onclick='retraiterFournisseur(${JSON.stringify(x.f)})'>🔄</button>`:''}</td></tr>`;}).join('')}
+   <div class="twrap"><table><thead><tr><th>Fournisseur</th><th class="dr">Factures</th><th class="dr">Sans intervention</th><th class="dr">%</th><th class="dr">« À revoir » IA</th><th class="dr">Anomalies</th><th>Verdict</th><th></th></tr></thead><tbody>
+   ${lf.map(x=>`<tr><td>${esc(x.f)}</td><td class="dr">${x.n}</td><td class="dr">${x.auto}</td>
+      <td class="dr" style="font-weight:600;color:${x.pct>=95?'var(--vert)':x.pct>=80?'var(--orange)':'var(--rouge)'}">${x.pct.toFixed(0)} %</td>
+      <td class="dr">${x.revoir||''}</td><td class="dr">${x.ko||''}</td>
+      <td>${x.pct>=95?'<span class="tag v">fiable</span>':x.pct>=80?'<span class="tag o">à surveiller</span>':'<span class="tag r">consigne à revoir</span>'}</td>
+      <td><button class="b" onclick='retraiterFournisseur(${JSON.stringify(x.f)})'>🔄</button></td></tr>`).join('')
+    ||'<tr><td colspan="8" style="text-align:center;color:var(--g400);padding:20px">Aucune facture sur la période</td></tr>'}
    </tbody></table></div>`;}
-
 /* ── 📋 Consignes fournisseur ── */
 /* ── 📋 Consignes & Overrides : onglets, recherche, accordéon ── */
 let coTab='c',coQ='',coOuverts=new Set();
@@ -1375,13 +1081,13 @@ function vDB(){
            :`<button class="b" onclick='deciderDoublon(${JSON.stringify(x.cle)},"pas_doublon")'>✓ Pas un doublon</button>
              <button class="b" onclick='deciderDoublon(${JSON.stringify(x.cle)},"traite")'>✓ Traité</button>`}
        </span></div>
-     <table style="font-size:12px"><thead><tr><th>Type</th><th>Clé unique n8n</th><th>Date facture</th><th class="dr">TTC — IA | Sage</th><th>Statut</th><th>Créée le</th><th>Traitée le</th><th></th></tr></thead><tbody>
+     <table style="font-size:12px"><thead><tr><th>Type</th><th>Clé unique n8n</th><th>Date facture</th><th class="dr">TTC</th><th>Circuit Sage</th><th>Créée le</th><th>Traitée le</th><th></th></tr></thead><tbody>
       ${x.g.map(f=>`<tr>
         <td>${tagDoc(f)||'<span class="tag b">Facture</span>'}</td>
         <td class="mono" style="font-size:10.5px;color:var(--g500)">${esc(f.CleUnique||'—')}</td>
         <td>${fd(f.DateFacture)}</td>
-        <td class="dr">${duoIS(Math.abs(pa(f.TotalTTC)),refTTCSage(pieceDe(f)))}</td>
-        <td>${esc(f.Statut||'—')}</td><td title="création de la fiche par le worker">${fdh(f.Created)}</td>
+        <td class="dr">${fa(Math.abs(pa(f.TotalTTC)))} €</td>
+        <td>${lignes?tagEtat(etatDe(f)):esc(f.Statut||'—')}</td><td title="création de la fiche par le worker">${fdh(f.Created)}</td>
         <td>${f.DateTraitement?fdh(f.DateTraitement):'—'}</td>
         <td style="white-space:nowrap"><button class="b" onclick="ouvrirFiche('${esc(f.CleUnique)}')">Ouvrir</button>
           <button class="b danger" title="Supprimer cette fiche et ses lignes de SharePoint" onclick="supprimerFacture('${esc(f.CleUnique)}')">🗑</button></td></tr>`).join('')}
@@ -1403,7 +1109,7 @@ function analysesAvancees(){
      ||'<div style="color:var(--g400);font-size:12px">Rien à signaler.</div>'}</div>`;}
 async function supprimerFacture(cle){
   const f=rows.find(r=>r.CleUnique===cle);if(!f)return;
-  if(etatExport(f)){toast('⛔ Facture exportée — suppression interdite (déverrouillez d\'abord)');return;}
+  if(etatDe(f).verrou){toast('⛔ Facture envoyée à Sage — suppression interdite');return;}
   let lg=lignesDe(cle);
   if(!lg.length){try{lg=await lignesFraiches(cle);}catch(e){}}
   if(lg.some(l=>!l.id)){toast('⛔ Identifiants de lignes incomplets — « ↻ Tout recharger » puis réessayez');return;}
@@ -1418,67 +1124,51 @@ async function supprimerFacture(cle){
     await gWrite('DELETE',`/sites/${cfg.site}/lists/${cfg.lFactures}/items/${f._id}`);
     rows=rows.filter(r=>r.CleUnique!==cle);
     if(lignes){lignes=lignes.filter(l=>String(l.CleUnique||'')!==cle);_lidx=null;idbEcrire('lignes2',{d:lignesDate||Date.now(),l:lignes});}
-    _rap=null;rendre();
+    _etats=null;_dbl=null;rendre();
     toast('🗑 Fiche et '+lg.length+' ligne(s) supprimées'+(ko?' — ⛔ '+ko+' ligne(s) en échec':''));
   }catch(e){toast('⛔ Suppression : '+e.message);}}
 async function deciderDoublon(cle,type){
   const motif=type==='pas_doublon'
     ?prompt("Pourquoi n'est-ce pas un doublon ? (tracé)",'Facture + avoir / pièces distinctes')
-    :prompt('Comment a-t-il été traité ? (tracé)','Doublon supprimé côté Yooz');
+    :prompt('Comment a-t-il été traité ? (tracé)','Doublon supprimé');
   if(motif===null)return;
   const fiche={type,motif,user:moi(),date:new Date().toISOString()};
   try{const r=await gWrite('POST',`/sites/${cfg.site}/lists/${cfg.lDecisions}/items`,
       {fields:{Title:cle,Type:type,Motif:motif,Utilisateur:moi(),Horodatage:fiche.date}})
       .catch(async()=>gWrite('POST',`/sites/${cfg.site}/lists/${cfg.lDecisions}/items`,{fields:{Title:cle}}));
     fiche._id=r&&r.id;}catch(e){toast('⚠️ Décision non synchronisée : '+e.message);}
-  decisions[cle]=fiche;toast('✓ Décision enregistrée');rendre();}
+  decisions[cle]=fiche;_dbl=null;_etats=null;toast('✓ Décision enregistrée');rendre();}
 async function annulerDecision(cle){
   const d=decisions[cle];
   if(d&&d._id){try{await gWrite('DELETE',`/sites/${cfg.site}/lists/${cfg.lDecisions}/items/${d._id}`);}catch(e){}}
-  delete decisions[cle];rendre();}
-
+  delete decisions[cle];_dbl=null;_etats=null;rendre();}
 /* ── 📁 Toutes les factures ── */
 let ttQ='';
 function vTT(){
   const $=document.getElementById('vue');
   const q=ttQ.toLowerCase();
   const matchQ=f=>!q||String(f.NumeroFacture||'').toLowerCase().includes(q)||
-    String(f.Fournisseur||'').toLowerCase().includes(q)||String(f.SIRET||'').includes(q);
+    String(f.Fournisseur||'').toLowerCase().includes(q)||String(f.SIRET||'').includes(q)||codeTiersDe(f).toLowerCase().includes(q);
   const tousQ=rows.filter(matchQ);
   const fac=tousQ.filter(f=>dansPer(f.DateFacture))
     .sort((a,b)=>String(b.DateFacture||'').localeCompare(String(a.DateFacture||'')));
   const horsPer=q?tousQ.length-fac.length:0;
-  const R=sage&&lignes?rapprocher():null;
-  const okSet=R?new Set(R.ok.map(x=>x.f.CleUnique)):null;
-  const ecMap=R?new Map(R.ecarts.map(x=>[x.f.CleUnique,x.ecart])):null;
-  const gMap=R?new Map([...R.ok,...R.ecarts].map(x=>[x.f.CleUnique,x.g])):null;
-  const tiersDe=f=>{const g=gMap&&gMap.get(f.CleUnique);
-    return g?`<span class="mono">${esc(g.aux||'—')}</span> <span style="color:var(--g400);font-size:11px">${esc(g.tiers||'')}</span>`:'—';};
-  const etat=f=>{
-    const ee=etatExport(f);
-    if(ee)return ee.solde?'<span class="tag v">📦 importée ✓</span>':'<span class="tag b">📦 exportée</span>';
-    if(!R)return '';
-    const d=anaDiff(f,null,(gMap&&gMap.get(f.CleUnique))||pieceDe(f));
-    const ana=d&&!d.ok?` <span class="tag o" title="IA : ${esc(d.ia.join(', '))} — Sage : ${esc(d.sage.join(', '))}">⚠ ana</span>`:'';
-    if(okSet.has(f.CleUnique))return '<span class="tag v">✓ juste</span>'+ana;
-    if(ecMap.has(f.CleUnique))return `<span class="tag o">écart ${fa(ecMap.get(f.CleUnique))} €</span>`+ana;
-    return '<span class="tag g">hors Sage</span>';};
   $.innerHTML=`<h1>📁 Toutes les factures</h1>
    <div class="sous">Recherche libre — cliquez sur une ligne pour ouvrir la fiche et corriger.</div>
    ${barrePer()}
-   <div class="barre"><input type="text" placeholder="🔎 n° facture, fournisseur, SIREN…" value="${esc(ttQ)}"
+   <div class="barre"><input type="text" placeholder="🔎 n° facture, fournisseur, SIREN, code tiers…" value="${esc(ttQ)}"
      style="flex:1;max-width:380px" oninput="ttQ=this.value;clearTimeout(window._tq);window._tq=setTimeout(rendre,250)">
      <span style="font-size:11.5px;color:var(--g400)">${fac.length} facture(s)</span>
      ${horsPer>0?`<button class="b" onclick="perPreset('')">+ ${horsPer} hors période — tout afficher</button>`:''}</div>
-   <div class="twrap"><table><thead><tr><th>N° facture</th><th>Fournisseur</th><th>Tiers Sage</th><th>Type</th><th>Date</th><th class="dr">TTC — IA | Sage</th><th>Rapprochement</th><th>Statut</th><th></th></tr></thead><tbody>
+   <div class="twrap"><table><thead><tr><th>N° facture</th><th>Fournisseur</th><th>Code tiers</th><th>Type</th><th>Date</th><th class="dr">TTC</th><th>Circuit Sage</th><th>Pièce Sage</th><th></th></tr></thead><tbody>
    ${fac.slice(0,300).map(f=>`<tr>
      <td class="mono" style="font-weight:600">${esc(f.NumeroFacture||'—')}</td>
      <td>${esc(f.Fournisseur||'—')}</td>
-     <td>${tiersDe(f)}</td>
+     <td class="mono">${esc(codeTiersDe(f)||'—')}</td>
      <td>${tagDoc(f)||'Facture'}</td>
      <td>${fd(f.DateFacture)}</td>
-     <td class="dr">${duoIS(Math.abs(pa(f.TotalTTC)),refTTCSage((gMap&&gMap.get(f.CleUnique))||pieceDe(f)))}</td>
-     <td>${etat(f)}</td><td style="font-size:11px">${esc(f.Statut||'—')}</td>
+     <td class="dr">${fa(Math.abs(pa(f.TotalTTC)))} €</td>
+     <td>${lignes?tagEtat(etatDe(f)):''}</td><td class="mono">${esc(f.PieceSage||'')}</td>
      <td><button class="b" onclick="ouvrirFiche('${esc(f.CleUnique)}')">Ouvrir</button></td></tr>`).join('')}
    </tbody></table>${fac.length>300?'<div style="padding:8px;font-size:11px;color:var(--g400)">Affichage limité à 300 lignes — précisez la recherche ou la période.</div>':''}</div>`;}
 /* ═══ FICHE FACTURE (panneau latéral) ═════════════════════════ */
@@ -1504,52 +1194,46 @@ async function lignesFraiches(cle){
     const r=await fetch(url,{headers:{Authorization:'Bearer '+t,Prefer:'HonorNonIndexedQueriesWarningMayFailRandomly'}});
     if(!r.ok)break;const d=await r.json();acc.push(...(d.value||[]));url=d['@odata.nextLink']||null;}
   const nv=acc.map(x=>({...x.fields,id:x.id}));
-  if(lignes&&nv.length){lignes=lignes.filter(l=>String(l.CleUnique||'')!==cle).concat(nv);_lidx=null;_rap=null;}
+  if(lignes&&nv.length){lignes=lignes.filter(l=>String(l.CleUnique||'')!==cle).concat(nv);_lidx=null;_etats=null;}
   return nv.sort((a,b)=>(a.NumeroLigne||0)-(b.NumeroLigne||0));}
 function rendreFiche(f,lg){
-  const R=sage&&lignes?rapprocher():null;
-  const g=(R?((R.ok.find(x=>x.f===f)||R.ecarts.find(x=>x.f===f)||{}).g||null):null)||pieceDe(f);
-  const c=controles(f,lg,g);
-  const dAna=anaDiff(f,lg,g);
-  const rS=g?refSage(g):null;
-  const cmp=modeApp==='cible'?c.somme:Math.abs(pa(f.TotalTTC));
-  const ec=rS!=null?r2(cmp-rS):null;
-  const eex=etatExport(f);
-  document.getElementById('fiche-tags').innerHTML=
-    (eex?`<span class="tag b">📦 ${esc(eex.lot)}</span> ${eex.solde?(eex.conforme?'<span class="tag v">✅ confirmé Sage</span>':'<span class="tag o">⚠️ montant différent</span>'):(eex.retard?'<span class="tag r">🔴 non intégré</span>':'<span class="tag b">⏳ attente Sage</span>')} `:'')+
-    (tagDoc(f)?tagDoc(f)+' ':'')+
-    (ec==null?'<span class="tag g">non rapprochée</span>':Math.abs(ec)<=0.02?'<span class="tag v">✓ juste au centime</span>':`<span class="tag o">écart ${fa(ec)} €</span>`);
+  _etats=null;const e=etatDe(f);
+  const c=e.c||controles(f,lg);
+  const verrou=!!e.verrou;
+  document.getElementById('fiche-tags').innerHTML=tagEtat(e)+' '+(tagDoc(f)||'');
   document.getElementById('fiche-actions').innerHTML=
     (String(f.LienFacture||'').startsWith('http')?`<button class="b" onclick="ouvrirPDF('${esc(f.LienFacture)}')">📄 PDF</button>`:'')+
-    `<button class="b" onclick="retraiterUne('${esc(f.CleUnique)}')">🔄 Renvoyer à l'IA</button>
-     <button class="b" onclick="analyserFiche('${esc(f.CleUnique)}')">🔎 Analyse IA</button>
-     <button class="b" onclick="histFiche('${esc(f.CleUnique)}')">🕘 Historique</button>
-     <button class="b principal" onclick="genererFacture('${esc(f.CleUnique)}')">📤 Import Sage</button>`;
+    (verrou?'':`<button class="b" onclick="retraiterUne('${esc(f.CleUnique)}')">🔄 Renvoyer à l'IA</button>`)+
+    `<button class="b" onclick="analyserFiche('${esc(f.CleUnique)}')">🔎 Analyse IA</button>
+     <button class="b" onclick="histFiche('${esc(f.CleUnique)}')">🕘 Historique</button>`+boutonsEtat(f,e);
   const gi=(k,v)=>`<div class="gitem"><div class="gk">${k}</div><div class="gv">${v||'—'}</div></div>`;
-  const ge=(k,ch,type)=>`<div class="gitem"><div class="gk">${k} ✎</div>
-    <input type="${type||'text'}" style="width:${type==='date'?'130px':'100px'};font-size:12.5px;padding:3px 6px;${type==='date'?'':'text-align:right'}"
+  const dis=verrou?'disabled':'';
+  const ge=(k,ch,type)=>`<div class="gitem"><div class="gk">${k}${verrou?'':' ✎'}</div>
+    <input type="${type||'text'}" ${dis} style="width:${type==='date'?'130px':'100px'};font-size:12.5px;padding:3px 6px;${type==='date'?'':'text-align:right'}"
       value="${type==='date'?String(f[ch]||'').slice(0,10):(pa(f[ch])||'')}"
       onchange="majEntete('${ch}',this.value);this.classList.add('mod')"></div>`;
+  const gt=(k,ch,ph)=>`<div class="gitem"><div class="gk">${k}${verrou?'':' ✎'}</div>
+    <input type="text" ${dis} class="mono" style="width:130px;font-size:12.5px;padding:3px 6px" placeholder="${esc(ph||'')}"
+      value="${esc(f[ch]||'')}" onchange="majEntete('${ch}',this.value.trim().toUpperCase());this.classList.add('mod')"></div>`;
   document.getElementById('fiche-corps').innerHTML=`
-   <div style="font-size:13px;color:var(--g500);margin-bottom:10px">${esc(f.Fournisseur||'—')} · SIREN ${esc(String(f.SIRET||'').slice(0,9)||'—')}</div>
+   <div style="font-size:13px;color:var(--g500);margin-bottom:10px">${esc(f.Fournisseur||'—')} · SIREN ${esc(String(f.SIRET||'').slice(0,9)||'—')}
+     ${f.TVAFOURNISSEUR?' · TVA '+esc(f.TVAFOURNISSEUR):''}${f.IBAN?' · IBAN '+esc(f.IBAN):''}</div>
+   ${verrou?`<div class="info" style="padding:7px 11px">🔒 ${esc(e.lib)} — la facture n'est plus modifiable dans la console.${f.PieceSage?' Pièce Sage n° <b>'+esc(f.PieceSage)+'</b>.':''}</div>`:''}
+   ${e.code==='rejet'?`<div class="alerte">❌ <b>Rejet Sage</b> : ${esc(f.MessageSage||'motif non renseigné')} — corrigez puis « 🔁 Renvoyer cette nuit ».</div>`:''}
+   ${e.code==='bloquee'?`<div class="alerte" style="border-left-color:var(--g400);background:var(--g100);color:var(--g700)">⛔ Bloquée : ${esc(f.MotifBlocage||'—')}</div>`:''}
    <div class="grille">
+     ${gt('Code tiers Sage','CODETIERSFOURNISSEUR','ex. FALMER')}
      ${ge('Date facture','DateFacture','date')}${ge('Échéance','DateEcheance','date')}${gi('Statut',esc(f.Statut||'—'))}
      ${ge('TTC lu par l\'IA','TotalTTC')}${ge('HT lu','TotalHT')}${ge('TVA lue','TVA')}
-     <div class="gitem" style="grid-column:span 2"><div class="gk">Libellé écriture Sage ✎${libColOk?'':' — <span style=\"color:var(--rouge)\">colonne LibelleEcriture à créer dans la liste Factures</span>'}</div>
-       <input type="text" style="width:100%;font-size:12.5px;padding:3px 6px" maxlength="69"
-         value="${esc(f.LibelleEcriture||'')}" placeholder="${esc(libAuto(f,lg))}"
-         onchange="majEntete('LibelleEcriture',this.value);this.classList.add('mod')"></div>
      ${gi('Σ lignes HT',fa(c.somme)+' €')}
-     ${rS!=null?gi(libRef()+' (Sage)'+(g&&g.refNorm!==numNorm(f.NumeroFacture)?' · pièce '+esc(g.r):''),fa(rS)+' €'):gi('Sage','non rapprochée')}
-     ${ec!=null?gi('Écart',`<span class="${Math.abs(ec)<=0.02?'ecart-ok':'ecart-ko'}">${fa(ec)} €</span>`):''}
-     ${g&&g.aux?gi('Tiers Sage (CT_Num)','<span class="mono">'+esc(g.aux)+'</span>'+(g.tiers?' · '+esc(g.tiers):'')):''}
+     ${String(f.Statut||'')===ST.VALIDEE&&f.ValideParN1?gi('Validée par',esc(String(f.ValideParN1).split(' ')[0])+' · '+fd(f.DateValidationN1)):''}
    </div>
-   ${c.ko.length?`<div class="alerte">⚠️ ${c.ko.map(esc).join(' · ')}</div>`:''}
-   ${(c.warn||[]).length?`<div class="alerte" style="border-left-color:var(--orange);background:var(--orange-l);color:#7a5200">🟠 ${(c.warn||[]).map(esc).join(' · ')} — alerte seulement, n'empêche pas l'import</div>`:''}
-   ${!c.ko.length&&!(c.warn||[]).length?'<div class="info" style="padding:7px 11px">✅ Tous les contrôles passent.</div>':''}
-   ${lg.length?recapEcriture({f,g,lg,somme:c.somme}):''}
-   <h1 style="font-size:13.5px;margin:12px 0 6px">Lignes analytiques (${lg.length}) — modifiables, motif obligatoire</h1>
-   ${lg.length>1?`<div class="barre" style="margin:0 0 8px">
+   ${c.ko.length?`<div class="alerte">🔴 <b>À corriger avant départ :</b> ${c.ko.map(esc).join(' · ')}</div>`:''}
+   ${c.doutes.length?`<div class="alerte" style="border-left-color:var(--orange);background:var(--orange-l);color:#7a5200">🟠 ${c.doutes.map(esc).join(' · ')} — vérifiez puis ✓ Valider</div>`:''}
+   ${!c.ko.length&&!c.doutes.length&&!verrou?'<div class="info" style="padding:7px 11px">✅ Tous les contrôles passent.</div>':''}
+   ${lg.length?recapEcriture(f,lg):''}
+   <h1 style="font-size:13.5px;margin:12px 0 6px">Lignes analytiques (${lg.length})${verrou?'':' — modifiables, motif obligatoire'}</h1>
+   ${lg.length>1&&!verrou?`<div class="barre" style="margin:0 0 8px">
      <span class="lab">Imputer toute la facture sur</span>
      <select id="ag-tous"><option value=""></option>${Object.keys(mapAna).sort().map(a=>`<option>${esc(a)}</option>`).join('')}</select>
      <button class="b" onclick="propagerAgence()">↧ Appliquer aux ${lg.length} lignes</button>
@@ -1559,53 +1243,46 @@ function rendreFiche(f,lg){
      <th>Désignation</th><th style="width:110px">Compte</th><th style="width:230px">Agence → section</th><th class="dr" style="width:100px">Montant HT</th></tr></thead><tbody>
     ${lg.map((l,i)=>{const sec=sectionDe(l.EtablissementAffecte);return `<tr>
       <td style="font-size:11.5px">${esc(l.Designation||'—')}${l.Mati_x00e8_re?`<br><span style="color:var(--g400)">${esc(l.Mati_x00e8_re)}</span>`:''}</td>
-      <td><input class="mono" style="width:100px" value="${esc(l.CompteComptable||'')}" onchange="majLigne(${i},'CompteComptable',this.value);this.classList.add('mod')">
+      <td><input class="mono" ${dis} style="width:100px" value="${esc(l.CompteComptable||'')}" onchange="majLigne(${i},'CompteComptable',this.value);this.classList.add('mod')">
         <div id="pc-${i}" style="font-size:10px;color:var(--g400);max-width:180px">${libCompteHtml(l.CompteComptable)}</div></td>
-      <td><select id="ag-${i}" style="width:100%" onchange="majLigne(${i},'EtablissementAffecte',this.value);this.classList.add('mod');const z=document.getElementById('sd-${i}');if(z)z.textContent=sectionDe(this.value)||''">
+      <td><select id="ag-${i}" ${dis} style="width:100%" onchange="majLigne(${i},'EtablissementAffecte',this.value);this.classList.add('mod');const z=document.getElementById('sd-${i}');if(z)z.textContent=sectionDe(this.value)||''">
         <option value="">—</option>
         ${Object.keys(mapAna).sort().map(a=>`<option ${String(l.EtablissementAffecte||'').trim()===a?'selected':''}>${esc(a)}</option>`).join('')}
-      </select>${sec?`<div class="mono" id="sd-${i}" style="font-size:10px;color:${dAna&&dAna.iaHors.includes(sec)?'var(--orange)':'var(--g400)'}">${sec}${dAna&&dAna.iaHors.includes(sec)?' ⚠ Sage : '+esc(dAna.sage.join(', ')):''}</div>`
+      </select>${sec?`<div class="mono" id="sd-${i}" style="font-size:10px;color:var(--g400)">${sec}</div>`
         :l.EtablissementAffecte?`<div style="color:var(--rouge);font-size:10px">section inconnue : ${esc(l.EtablissementAffecte)}</div>`:''}</td>
-      <td class="dr"><input style="width:90px;text-align:right" value="${pa(l.MontantHT)||''}" onchange="majLigne(${i},'MontantHT',this.value);this.classList.add('mod')"></td>
+      <td class="dr"><input ${dis} style="width:90px;text-align:right" value="${pa(l.MontantHT)||''}" onchange="majLigne(${i},'MontantHT',this.value);this.classList.add('mod')"></td>
      </tr>`;}).join('')||'<tr><td colspan="4" style="text-align:center;color:var(--g400);padding:14px">Aucune ligne — l\'IA n\'a rien produit pour cette facture</td></tr>'}
    </tbody></table></div>
-   <div style="display:flex;gap:8px;margin-top:10px;align-items:center">
-     <div style="font-size:12px;color:var(--g500)">Σ lignes : <b>${fa(c.somme)} €</b>${rS!=null&&modeApp==='cible'?` · 488600 : <b>${fa(rS)} €</b>`:''}</div>
+   ${verrou?'':`<div style="display:flex;gap:8px;margin-top:10px;align-items:center">
+     <div style="font-size:12px;color:var(--g500)">Σ lignes : <b>${fa(c.somme)} €</b> · total HT : <b>${fa(Math.abs(pa(f.TotalHT)))} €</b></div>
      <span style="margin-left:auto;display:flex;gap:6px">
        <button class="b" onclick="ouvrirFiche('${esc(f.CleUnique)}')">Annuler</button>
        <button class="b principal" id="fsave" disabled onclick="sauverFiche()">💾 Enregistrer (0)</button></span>
-   </div>
+   </div>`}
    <div id="fhist"></div>`;
   window._ficheLg=lg;window._ficheF=f;}
-function recapEcriture(cand){
-  let ecr;try{ecr=ecritures(cand);}catch(e){return'';}
-  if(!ecr.length)return'';
-  const g488=ecr[0];
-  const comptes=[];let cur=null;
-  ecr.slice(1).forEach(e=>{
-    if(e.typ==='G'){cur={cpt:e.cpt,mt:e.deb,secs:[]};comptes.push(cur);}
-    else if(cur)cur.secs.push({sec:e.sec,mt:e.deb});});
-  const tot=r2(comptes.reduce((x,y)=>x+y.mt,0));
-  const ok=Math.abs(tot-g488.cre)<0.005;
+function recapEcriture(f,lg){
+  const E=ecritureSage(f,lg);
+  if(!E.charges.length)return'';
+  const sensCh=E.avoir?'crédit':'débit',sensF=E.avoir?'débit':'crédit';
+  const col=(mt,sens)=>sens==='débit'?`<td class="dr">${fa(mt)} €</td><td></td>`:`<td></td><td class="dr">${fa(mt)} €</td>`;
   return `<div style="border:1px solid var(--g200);border-radius:9px;margin:0 0 12px;overflow:hidden">
    <div style="background:var(--vert-l);color:var(--vert);font-weight:600;font-size:12px;padding:7px 12px">
-     🧾 Synthèse comptable — l'écriture telle qu'elle partira dans Sage (${comptes.length} compte(s), ${ecr.length} lignes générées)</div>
-   <table style="font-size:12px"><tbody>
-   ${comptes.map(x=>`<tr>
-     <td class="mono" style="width:92px;font-weight:600">${esc(x.cpt)}</td>
-     <td style="width:210px;font-size:11.5px;color:var(--g500)">${libCompteHtml(x.cpt)||'—'}</td>
-     <td>${x.secs.map(sc=>`<span class="tag g" style="margin:1px 4px 1px 0;display:inline-block">${esc(sc.sec||'?')} · ${fa(sc.mt)}</span>`).join('')}</td>
-     <td class="dr" style="width:110px;font-weight:600">${fa(x.mt)} €</td></tr>`).join('')}
+     🧾 Écriture prévue dans Sage — journal ${esc(cfg.journalImport)}, ${E.charges.length} compte(s) de charge${E.avoir?' · AVOIR (sens inversé)':''}</div>
+   <table style="font-size:12px"><thead><tr><th style="width:92px">Compte</th><th style="width:220px">Libellé</th><th>Analytique (plan A1)</th><th class="dr" style="width:110px">Débit</th><th class="dr" style="width:110px">Crédit</th></tr></thead><tbody>
+   ${E.charges.map(x=>`<tr>
+     <td class="mono" style="font-weight:600">${esc(x.cpt)}</td>
+     <td style="font-size:11.5px;color:var(--g500)">${libCompteHtml(x.cpt)||'—'}</td>
+     <td>${x.secs.map(sc=>`<span class="tag ${sc.sec==='?'?'r':'g'}" style="margin:1px 4px 1px 0;display:inline-block">${esc(sc.sec)} · ${fa(sc.mt)}</span>`).join('')}</td>
+     ${col(x.mt,sensCh)}</tr>`).join('')}
+   ${E.tva?`<tr><td class="mono" style="font-weight:600">${esc(cfg.compteTVA)}</td><td style="font-size:11.5px;color:var(--g500)">TVA déductible · code ${esc(cfg.codeTaxe)}</td><td></td>${col(E.tva,sensCh)}</tr>`:''}
    <tr style="background:var(--bleu-l)">
-     <td class="mono" style="font-weight:600">${esc(g488.cpt)}</td>
-     <td style="font-size:11.5px;color:var(--g500)">contrepartie (crédit)${g488.tiers?' · tiers '+esc(g488.tiers):''}</td>
-     <td style="text-align:right;font-size:11px;color:var(--g400)">équilibre</td>
-     <td class="dr" style="font-weight:700">${fa(g488.cre)} € ${ok?'<span class="ecart-ok">✓</span>':`<span class="ecart-ko">${fa(r2(tot-g488.cre))} €</span>`}</td></tr>
+     <td class="mono" style="font-weight:600">${E.tiers?esc(E.tiers):'<span style="color:var(--rouge)">?</span>'}</td>
+     <td style="font-size:11.5px;color:var(--g500)">fournisseur (compte collectif) · échéance ${fd(f.DateEcheance)} · « En Attente »</td>
+     <td style="text-align:right;font-size:11px">${E.equilibre?'<span class="ecart-ok">équilibrée ✓</span>':`<span class="ecart-ko">déséquilibre ${fa(E.ecart)} €</span>`}</td>
+     ${col(E.ttc,sensF)}</tr>
    </tbody></table></div>`;}
-function analyserFiche(cle){
-  const R=sage&&lignes?rapprocher():null;
-  const x=R?(R.ecarts.find(y=>y.f.CleUnique===cle)||R.ok.find(y=>y.f.CleUnique===cle)):null;
-  demanderAnalyse(cle,x?{g:x.g,ecart:x.ecart||0}:null);}
+function analyserFiche(cle){demanderAnalyse(cle,null);}
 function majEntete(champ,val){
   const f=window._ficheF;if(!f)return;
   const apres=['TotalTTC','TotalHT','TVA'].includes(champ)?pa(val):val;
@@ -1642,6 +1319,7 @@ function majLigne(i,champ,val){
   const b=document.getElementById('fsave');if(b){b.disabled=!n;b.textContent=`💾 Enregistrer (${n})`;}}
 async function sauverFiche(){
   const f=window._ficheF,lg=window._ficheLg;const mods=Object.values(ficheDirty);if(!mods.length)return;
+  if(etatDe(f).verrou){toast('⛔ Facture verrouillée — modification impossible');return;}
   const motif=prompt('Motif de la correction (obligatoire, journalisé) :','');
   if(!motif){toast('Correction annulée — le motif est obligatoire');return;}
   const b=document.getElementById('fsave');if(b){b.disabled=true;b.textContent='⏳…';}
@@ -1661,14 +1339,13 @@ async function sauverFiche(){
   try{await journaliser(f.CleUnique,f.NumeroFacture||'',
     mods.map(m=>({cleLigne:m.cleLigne||'',cible:m.ent?'Facture (en-tête)':'Ligne',champ:m.champ,
       avant:String(m.avant??''),apres:String(m.apres??'')})),motif);}catch(e){}
-  if(lignes)idbEcrire('lignes',{d:lignesDate||Date.now(),l:lignes});
-  _rap=null;ficheDirty={};
+  if(lignes)idbEcrire('lignes2',{d:lignesDate||Date.now(),l:lignes});
+  _etats=null;_dbl=null;ficheDirty={};
   toast('💾 '+ok+' modification(s) enregistrée(s)'+(ko?` — ⛔ ${ko} échec(s)`:''));
   rendreFiche(f,lg);rendre();}
 function retraiterUne(cle){
   const f=rows.find(x=>x.CleUnique===cle);if(!f)return;
-  const ee=etatExport(f);
-  if(ee){toast('⛔ Facture exportée ('+ee.lot+') — le worker écraserait le verrou. Déverrouillez d\'abord (Import Sage → Lots générés).',7000);return;}
+  if(etatDe(f).verrou){toast('⛔ Facture déjà envoyée à Sage — retraitement impossible',7000);return;}
   if(!String(f.LienFacture||'').startsWith('http')){toast('Pas de PDF lié — retraitement impossible');return;}
   const m=prompt('Motif du retraitement (journalisé) :','Consigne corrigée — relecture');
   if(m!==null)retraiter([cle],m,f.Fournisseur||'');}
@@ -1688,34 +1365,30 @@ async function histFiche(cle){
   }catch(e){z.innerHTML=`<div class="alerte">⛔ Journal inaccessible : ${esc(e.message)}</div>`;}}
 
 /* ═══ PARAMÈTRES ═══════════════════════════════════════════════ */
-const PARAM_KEYS=['cleApi','sgurl','whSage','whRetraiter','whAnalyse','whChercher','whTraiter','journalImport','compte488','structure',
-  'lFactures','lLignes','lConsignes','lJournal','lDecisions','lOverride','planFichier','equivSections'];
+const PARAM_KEYS=['cleApi','whRetraiter','whAnalyse','journalImport','compteTVA','codeTaxe','dateBascule',
+  'lFactures','lLignes','lConsignes','lJournal','lDecisions','lOverride','planFichier'];
 function ouvrirParams(){
   const ch=(k,l)=>`<div style="margin-bottom:9px"><div style="font-size:11px;color:var(--g400);margin-bottom:2px">${l}</div>
     <input type="text" id="p-${k}" style="width:100%" value="${esc(cfg[k]||'')}"></div>`;
   openMo(`<h3>⚙️ Paramètres</h3>
-   <div class="sous">Tout est pré-rempli avec les valeurs de production — ne modifiez que ce qui change.</div>
+   <div class="sous">Tout est pré-rempli avec les valeurs de production — ne modifiez que ce qui change. Réglages propres à ce navigateur.</div>
    <div style="max-height:52vh;overflow:auto;padding-right:4px">
     <h1 style="font-size:12.5px;margin:8px 0 6px;color:var(--vert)">Sécurité</h1>
     ${ch('cleApi','Clé partagée n8n (à demander à l\'administrateur — jamais publiée dans le code)')}
-    <h1 style="font-size:12.5px;margin:8px 0 6px;color:var(--vert)">Sources de données</h1>
-    ${ch('sgurl','URL du fichier Sage (facultatif — vide = emplacement standard /Sage/sage-achats.json, chargé automatiquement)')}
-    ${ch('whSage','Webhook n8n — actualisation des données Sage (bouton ⟳)')}
-    ${ch('whRetraiter','Webhook n8n — retraitement')}
-    ${ch('whAnalyse',"Webhook n8n — analyse d'écart")}
-    ${ch('whChercher','Webhook n8n — recherche boîte compta (pièces non lues)')}
-    ${ch('whTraiter','Webhook n8n — envoi au worker après confirmation')}
-    <h1 style="font-size:12.5px;margin:12px 0 6px;color:var(--vert)">Import Sage</h1>
+    <h1 style="font-size:12.5px;margin:8px 0 6px;color:var(--vert)">Circuit Sage</h1>
+    ${ch('dateBascule','Date de bascule (AAAA-MM-JJ) : les factures lues avant cette date ont été saisies par YOOZ et ne partent jamais')}
     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:0 10px">
-    ${ch('journalImport','Journal')}${ch('compte488',"Compte d'attente")}${ch('structure','N° structure analytique')}</div>
+    ${ch('journalImport','Journal Sage')}${ch('compteTVA','Compte de TVA')}${ch('codeTaxe','Code taxe')}</div>
+    <h1 style="font-size:12.5px;margin:8px 0 6px;color:var(--vert)">Webhooks n8n</h1>
+    ${ch('whRetraiter','Retraitement (renvoi à l\'IA)')}
+    ${ch('whAnalyse',"Analyse IA d'une facture")}
     <h1 style="font-size:12.5px;margin:12px 0 6px;color:var(--vert)">Listes SharePoint (IDs)</h1>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 10px">
     ${ch('lFactures','Factures')}${ch('lLignes','LignesFacture')}
     ${ch('lConsignes','ConsignesFournisseur')}${ch('lJournal','JournalCorrections')}
     ${ch('lDecisions','DecisionsDoublons')}
     ${ch('lOverride','OverrideEtablissement')}
-    ${ch('planFichier','Fichier Excel correspondance comptable (site PowerBI)')}
-    ${ch('equivSections','Sections équivalentes (ex. MORBIH5601=MORBIH5602 ; un groupe par ligne)')}</div>
+    ${ch('planFichier','Fichier Excel correspondance comptable (site PowerBI)')}</div>
    </div>
    <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
      <button class="b" onclick="if(confirm('Revenir aux valeurs de production ?')){PARAM_KEYS.forEach(k=>{try{localStorage.removeItem('tnc2_'+k)}catch(e){}});location.reload();}">↩︎ Valeurs d'usine</button>
@@ -1730,57 +1403,25 @@ function sauverParams(){
     if(v===String(CFG_DEF[k]||'')){try{localStorage.removeItem('tnc2_'+k)}catch(err){}}
     else setCfg(k,v);});
   closeMo();toast('💾 Paramètres enregistrés — rechargement…');boot(true);}
-
-/* ═══ ACTUALISATION SAGE À LA DEMANDE ═════════════════════════ */
-async function actualiserSage(){
-  const b=document.getElementById('btnsage');
-  if(b&&b.disabled)return;
-  if(b){b.disabled=true;b.innerHTML='<span class="spin" style="border-color:rgba(255,255,255,.35);border-top-color:#fff"></span>Export en cours…';}
-  const fin=msg=>{if(b){b.disabled=false;b.textContent='⟳ Actualiser Sage';}if(msg)toast(msg,6000);};
-  let avant='';try{avant=(await metaSage()).lastModifiedDateTime||'';}catch(e){}
-  // Déclenchement du webhook. Si CORS bloque la lecture de la réponse,
-  // la requête part quand même : on bascule en mode « aveugle » et on
-  // surveille la date du fichier sur SharePoint.
-  let lance=false;
-  const uSage=avecCle(cfg.whSage);
-  try{const r=await fetch(uSage,{method:'GET'});lance=r.ok;}catch(e){}
-  if(!lance){try{await fetch(uSage,{method:'GET',mode:'no-cors'});lance=true;}catch(e){}}
-  if(!lance){try{await fetch(uSage,{method:'POST',mode:'no-cors'});lance=true;}catch(e){}}
-  if(!lance){fin('⛔ Webhook injoignable — vérifiez ⚙️ Paramètres et que le workflow n8n est actif');return;}
-  toast('🔄 Chaîne lancée : dataflow SAGE100 → modèle sémantique → export → dépôt. Comptez 5 à 20 min, je surveille le dépôt…',8000);
-  const t0=Date.now();
-  while(Date.now()-t0<1500000){
-    await new Promise(r=>setTimeout(r,15000));
-    if(b)b.innerHTML='<span class="spin" style="border-color:rgba(255,255,255,.35);border-top-color:#fff"></span>Actualisation… '+Math.round((Date.now()-t0)/60000)+' min';
-    try{const m=await metaSage();
-      if(m.lastModifiedDateTime&&m.lastModifiedDateTime!==avant){
-        await chargerSage();_rap=null;rendre();
-        fin('✅ Données Sage actualisées — '+(sageMeta&&sageMeta.n||0)+' pièces, fichier du '+fd(sageMeta&&sageMeta.modifie));
-        return;}}
-    catch(e){}}
-  fin("⏱ Aucun nouveau fichier après 25 min — la chaîne a probablement échoué, regardez l'exécution n8n (WF-SAGE-EXPORT)");}
-
 /* ═══ DÉMARRAGE ════════════════════════════════════════════════ */
 function majUinfo(){
   const n=moi();const ini=n.split(/[\s.@]+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase();
   document.getElementById('uinfo').innerHTML=`<span class="pastille">${esc(ini||'?')}</span><span>${esc(n)}</span>`;}
 async function boot(force){
   document.getElementById('login').style.display='none';
-  majUinfo();majMode();initPer();
-  if(force)_rap=null;
+  majUinfo();majBandeau();initPer();
   document.getElementById('vue').innerHTML='<div class="chargeur"><span class="spin"></span>Chargement des données…</div>';
   await Promise.all([
     chargerFactures().catch(e=>toast('⛔ Factures : '+e.message)),
-    chargerSage(),
     chargerConsignes(),
     chargerPlan(),
     chargerOverrides(),
     chargerDecisions()
   ]);
-  rendre();
+  _etats=null;_dbl=null;rendre();
   await chargerLignes(force).catch(e=>toast('⛔ Lignes : '+e.message));
   evaluerPlan();
-  _rap=null;rendre();}
+  _etats=null;rendre();}
 window.addEventListener('load',async()=>{
   try{
     initMsal();
