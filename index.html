@@ -1214,16 +1214,17 @@ function rendreFiche(f,lg){
     (String(f.LienFacture||'').startsWith('http')?`<button class="b" onclick="ouvrirPDF('${esc(f.LienFacture)}')">📄 PDF</button>`:'')+
     (verrou?'':`<button class="b" onclick="retraiterUne('${esc(f.CleUnique)}')">🔄 Renvoyer à l'IA</button>`)+
     `<button class="b" onclick="analyserFiche('${esc(f.CleUnique)}')">🔎 Analyse IA</button>
-     <button class="b" onclick="histFiche('${esc(f.CleUnique)}')">🕘 Historique</button>`+boutonsEtat(f,e);
+     <button class="b" onclick="histFiche('${esc(f.CleUnique)}')">🕘 Historique</button>`+boutonsEtat(f,e)+
+    (verrou?'':`<button class="b principal fsave" disabled onclick="sauverFiche()">💾 Enregistrer (0)</button>`);
   const gi=(k,v)=>`<div class="gitem"><div class="gk">${k}</div><div class="gv">${v||'—'}</div></div>`;
   const dis=verrou?'disabled':'';
   const ge=(k,ch,type)=>`<div class="gitem"><div class="gk">${k}${verrou?'':' ✎'}</div>
     <input type="${type||'text'}" ${dis} style="width:${type==='date'?'130px':'100px'};font-size:12.5px;padding:3px 6px;${type==='date'?'':'text-align:right'}"
       value="${type==='date'?String(f[ch]||'').slice(0,10):(pa(f[ch])||'')}"
-      onchange="majEntete('${ch}',this.value);this.classList.add('mod')"></div>`;
+      oninput="majEntete('${ch}',this.value);this.classList.add('mod')"></div>`;
   const gt=(k,ch,ph)=>`<div class="gitem"><div class="gk">${k}${verrou?'':' ✎'}</div>
-    <input type="text" ${dis} class="mono" style="width:130px;font-size:12.5px;padding:3px 6px" placeholder="${esc(ph||'')}"
-      value="${esc(f[ch]||'')}" onchange="majEntete('${ch}',this.value.trim().toUpperCase());this.classList.add('mod')"></div>`;
+    <input type="text" ${dis} class="mono" style="width:130px;font-size:12.5px;padding:3px 6px;${!verrou&&!String(f[ch]||'').trim()?'border:2px solid #d33;background:#fff5f5':''}" placeholder="${esc(ph||'')}"
+      value="${esc(f[ch]||'')}" oninput="majEntete('${ch}',this.value.trim().toUpperCase());this.classList.add('mod');this.style.border='';this.style.background=''"></div>`;
   document.getElementById('fiche-corps').innerHTML=`
    <div style="font-size:13px;color:var(--g500);margin-bottom:10px">${esc(f.Fournisseur||'—')} · SIREN ${esc(String(f.SIRET||'').slice(0,9)||'—')}
      ${f.TVAFOURNISSEUR?' · TVA '+esc(f.TVAFOURNISSEUR):''}${f.IBAN?' · IBAN '+esc(f.IBAN):''}</div>
@@ -1266,7 +1267,7 @@ function rendreFiche(f,lg){
      <div style="font-size:12px;color:var(--g500)">Σ lignes : <b>${fa(c.somme)} €</b> · total HT : <b>${fa(Math.abs(pa(f.TotalHT)))} €</b></div>
      <span style="margin-left:auto;display:flex;gap:6px">
        <button class="b" onclick="ouvrirFiche('${esc(f.CleUnique)}')">Annuler</button>
-       <button class="b principal" id="fsave" disabled onclick="sauverFiche()">💾 Enregistrer (0)</button></span>
+       <button class="b principal fsave" id="fsave" disabled onclick="sauverFiche()">💾 Enregistrer (0)</button></span>
    </div>`}
    <div id="fhist"></div>`;
   window._ficheLg=lg;window._ficheF=f;}
@@ -1297,7 +1298,7 @@ function majEntete(champ,val){
   const apres=['TotalTTC','TotalHT','TVA'].includes(champ)?pa(val):val;
   ficheDirty['E|'+champ]={ent:true,champ,avant:f[champ],apres};
   const n=Object.keys(ficheDirty).length;
-  const b=document.getElementById('fsave');if(b){b.disabled=!n;b.textContent=`💾 Enregistrer (${n})`;}}
+  document.querySelectorAll('.fsave').forEach(b=>{b.disabled=!n;b.textContent=`💾 Enregistrer (${n})`;});}
 function ouvrirPDF(u){window.open(u,'tncpdf','popup=yes,width=1000,height=1000,left=60,top=30');}
 function libCompteHtml(c){
   const r=cptConnu(c);
@@ -1325,13 +1326,13 @@ function majLigne(i,champ,val){
     cleLigne:lg[i].Cl_x00e9_UniqueLigne||''};
   if(champ==='CompteComptable'){const z=document.getElementById('pc-'+i);if(z)z.innerHTML=libCompteHtml(val);}
   const n=Object.keys(ficheDirty).length;
-  const b=document.getElementById('fsave');if(b){b.disabled=!n;b.textContent=`💾 Enregistrer (${n})`;}}
+  document.querySelectorAll('.fsave').forEach(b=>{b.disabled=!n;b.textContent=`💾 Enregistrer (${n})`;});}
 async function sauverFiche(){
   const f=window._ficheF,lg=window._ficheLg;const mods=Object.values(ficheDirty);if(!mods.length)return;
   if(etatDe(f).verrou){toast('⛔ Facture verrouillée — modification impossible');return;}
   const motif=prompt('Motif de la correction (obligatoire, journalisé) :','');
   if(!motif){toast('Correction annulée — le motif est obligatoire');return;}
-  const b=document.getElementById('fsave');if(b){b.disabled=true;b.textContent='⏳…';}
+  document.querySelectorAll('.fsave').forEach(b=>{b.disabled=true;b.textContent='⏳…';});
   let ok=0,ko=0;
   const entete=mods.filter(m=>m.ent),lig=mods.filter(m=>!m.ent);
   for(const m of lig){
