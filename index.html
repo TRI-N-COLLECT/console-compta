@@ -214,6 +214,7 @@ const CFG_DEF={
   journalImport:'IA',          /* journal Sage des pièces créées par l'intégrateur */
   compteTVA:'44566100',        /* TVA déductible sur encaissements */
   codeTaxe:'DE20',
+  dateDebut:'2026-10-01',     /* AAAA-MM-JJ : la console ignore les factures datées avant ce jour (vide = tout) */
   dateBascule:''               /* AAAA-MM-JJ : factures lues AVANT cette date = déjà saisies par YOOZ, jamais envoyées */
 };
 const cfg=new Proxy({},{get:(_,k)=>lgs('tnc2_'+k)||CFG_DEF[k]||''});
@@ -295,7 +296,11 @@ async function idbEcrire(k,v){try{const d=await idb();d.transaction('kv','readwr
 async function idbEffacer(k){try{const d=await idb();d.transaction('kv','readwrite').objectStore('kv').delete(k);}catch(e){}}
 
 /* ── État global ── */
-let rows=[];            // en-têtes de factures (SharePoint)
+let rows=[],rowsIgnorees=0;
+/* Périmètre de la console : factures datées à partir de cfg.dateDebut (date de facture, sinon date de lecture) */
+function apresDebut(f){if(!cfg.dateDebut)return true;
+  const d=String(f.DateFacture||f.Created||'').slice(0,10);return !d||d>=cfg.dateDebut;}
+            // en-têtes de factures (SharePoint)
 let lignes=null;        // toutes les lignes comptables
 let lignesDate=null;    // date du cache
 let consignes=null;
@@ -349,7 +354,8 @@ async function chargerFactures(){
   // Tous les champs : les colonnes du circuit Sage (Statut, CODETIERSFOURNISSEUR, _A_Revoir,
   // ValideParN1, MotifBlocage, StatutSage, PieceSage, MessageSage…) sont lues si elles existent.
   const items=await gTout(`/sites/${cfg.site}/lists/${cfg.lFactures}/items?$expand=fields&$top=999`);
-  rows=items.map(it=>({_id:it.id,...(it.fields||{})}));_etats=null;_dbl=null;
+  const tout=items.map(it=>({_id:it.id,...(it.fields||{})}));
+  rows=tout.filter(apresDebut);rowsIgnorees=tout.length-rows.length;_etats=null;_dbl=null;majBandeau();
   document.getElementById('sync').textContent='Sync '+new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});}
 
 async function chargerLignes(forcer){
@@ -749,8 +755,11 @@ function majBadges(){
   st('n-db',groupesDoublons().filter(x=>!x.dec).length);}
 function majBandeau(){
   const b=document.getElementById('bandeau-test');if(!b)return;
-  if(!cfg.dateBascule){b.innerHTML='🧪 <b>Phase de test</b> — date de bascule non définie : toutes les factures sont traitées comme si elles devaient partir dans Sage, y compris celles déjà saisies par YOOZ. Rien ne part tant que les traitements de nuit ne sont pas activés. À renseigner dans ⚙️ Paramètres avant la mise en production.';
+  const perim=cfg.dateDebut?` <b>Périmètre</b> : factures datées à partir du ${cfg.dateDebut.split('-').reverse().join('/')}`+
+    (rowsIgnorees?` (${rowsIgnorees} plus anciennes masquées)`:'')+'.':'';
+  if(!cfg.dateBascule){b.innerHTML='🧪 <b>Phase de test</b> — date de bascule non définie : toutes les factures sont traitées comme si elles devaient partir dans Sage, y compris celles déjà saisies par YOOZ. Rien ne part tant que les traitements de nuit ne sont pas activés.'+perim;
     b.classList.add('on');}
+  else if(perim){b.innerHTML='ℹ️'+perim;b.classList.add('on');}
   else b.classList.remove('on');}
 function chargement(titre){
   if(lignes)return null;
@@ -1365,7 +1374,7 @@ async function histFiche(cle){
   }catch(e){z.innerHTML=`<div class="alerte">⛔ Journal inaccessible : ${esc(e.message)}</div>`;}}
 
 /* ═══ PARAMÈTRES ═══════════════════════════════════════════════ */
-const PARAM_KEYS=['cleApi','whRetraiter','whAnalyse','journalImport','compteTVA','codeTaxe','dateBascule',
+const PARAM_KEYS=['cleApi','whRetraiter','whAnalyse','journalImport','compteTVA','codeTaxe','dateDebut','dateBascule',
   'lFactures','lLignes','lConsignes','lJournal','lDecisions','lOverride','planFichier'];
 function ouvrirParams(){
   const ch=(k,l)=>`<div style="margin-bottom:9px"><div style="font-size:11px;color:var(--g400);margin-bottom:2px">${l}</div>
@@ -1376,6 +1385,7 @@ function ouvrirParams(){
     <h1 style="font-size:12.5px;margin:8px 0 6px;color:var(--vert)">Sécurité</h1>
     ${ch('cleApi','Clé partagée n8n (à demander à l\'administrateur — jamais publiée dans le code)')}
     <h1 style="font-size:12.5px;margin:8px 0 6px;color:var(--vert)">Circuit Sage</h1>
+    ${ch('dateDebut','Afficher les factures à partir du (AAAA-MM-JJ) — date de facture ; vide = toutes')}
     ${ch('dateBascule','Date de bascule (AAAA-MM-JJ) : les factures lues avant cette date ont été saisies par YOOZ et ne partent jamais')}
     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:0 10px">
     ${ch('journalImport','Journal Sage')}${ch('compteTVA','Compte de TVA')}${ch('codeTaxe','Code taxe')}</div>
